@@ -513,7 +513,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
     return Column(
       children: [
         Expanded(
-          flex: 5,
+          flex: (activeRide == null && unpaidDone == null) ? 4 : 5,
           child: Stack(
             children: [
               FlutterMap(
@@ -694,7 +694,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
         ),
 
         Expanded(
-          flex: 6,
+          flex: (activeRide == null && unpaidDone == null) ? 7 : 6,
           child: Container(
             width: double.infinity,
             decoration: BoxDecoration(
@@ -1097,48 +1097,32 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
           child: Row(
             children: [
               ChoiceChip(
-                avatar: const Icon(Icons.directions_car, size: 15),
-                label: const Text('Ride', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.directions_car, size: 14),
+                label: const Text('Ride',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                 selected: !ctrl.isParcelMode,
                 onSelected: (_) => ctrl.setBookingType('ride'),
               ),
               const SizedBox(width: 6),
               ChoiceChip(
-                avatar: const Icon(Icons.local_shipping_outlined, size: 15),
-                label: const Text('Send Parcel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.local_shipping_outlined, size: 14),
+                label: const Text('Parcel',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                 selected: ctrl.isParcelMode,
                 onSelected: (_) => ctrl.setBookingType('parcel'),
               ),
               const Spacer(),
               Text(
                 ctrl.dropLatLng == null ? 'Drop pin' : '${ctrl.distanceKm} km',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
               ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  ctrl.distanceKm > 80
-                      ? 'Long distance (${ctrl.distanceKm} km) — verify Drop location!'
-                      : (ctrl.surgeEnabled
-                          ? 'Peak demand surge active'
-                          : 'Zero Surge • Smart Nearest Captain'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 11,
-                    color: ctrl.distanceKm > 80 ? AppTheme.dangerRed : AppTheme.mutedText,
-                  ),
-                ),
-              ),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -1149,8 +1133,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                 ),
                 child: Text(
                   freeMatching.isNotEmpty
-                      ? '${freeMatching.length} Free ON-DUTY'
-                      : '0 Free Captains',
+                      ? '${freeMatching.length} Free'
+                      : '0 Free',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -1163,104 +1147,11 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
             ],
           ),
         ),
-        if (!ctrl.isParcelMode && ctrl.selectedCategory == VehicleCategory.eRickshaw)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('Shared (Save 35%)',
-                        style: TextStyle(fontSize: 12)),
-                    selected: ctrl.isSharedERickshaw,
-                    onSelected: (_) => ctrl.setSharedERickshaw(true),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: const Text('Private E-Rickshaw',
-                        style: TextStyle(fontSize: 12)),
-                    selected: !ctrl.isSharedERickshaw,
-                    onSelected: (_) => ctrl.setSharedERickshaw(false),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        // Zero Surge / Surge Fare Breakup, Schedule & Book-for-Other quick chips
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ActionChip(
-                  avatar: Icon(
-                    ctrl.surgeEnabled ? Icons.trending_up : Icons.info_outline,
-                    size: 15,
-                    color: ctrl.surgeEnabled ? AppTheme.dangerRed : null,
-                  ),
-                  label: Text(
-                    ctrl.surgeEnabled
-                        ? 'Peak Surge Active • Breakup'
-                        : 'Zero Surge • Fare Breakup',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () => _openFareBreakupSheet(ctrl),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.schedule, size: 15),
-                  label: Text(
-                    ctrl.scheduledFor == null
-                        ? 'Ride Now / Schedule'
-                        : 'Scheduled ${ctrl.scheduledFor!.hour.toString().padLeft(2, '0')}:${ctrl.scheduledFor!.minute.toString().padLeft(2, '0')}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () => _pickScheduleTime(ctrl),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.person_add_alt_1, size: 15),
-                  label: Text(
-                    ctrl.riderName.isEmpty
-                        ? 'For Someone Else'
-                        : 'Rider: ${ctrl.riderName}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () => _openBookForOtherDialog(ctrl),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (!ctrl.isServiceAvailableNearby)
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.dangerRed.withAlpha(25),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.dangerRed),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.location_off, color: AppTheme.dangerRed, size: 18),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Service Unavailable in Area / 0 Captains within 25 km right now. Switch pickup city or check later.',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             children: [
-              for (final cat in visibleVehicles)
+              for (final cat in visibleVehicles) ...[
                 () {
                   final allowed = ctrl.isVehicleDistanceAllowed(cat);
                   final rule = ctrl.pricingRuleFor(cat);
@@ -1270,9 +1161,9 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                       opacity: allowed ? 1.0 : 0.60,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
-                        margin: const EdgeInsets.symmetric(vertical: 5),
+                        margin: const EdgeInsets.symmetric(vertical: 4),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
+                            horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
                           color: ctrl.selectedCategory == cat
                               ? (ctrl.isDark
@@ -1281,7 +1172,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                               : (ctrl.isDark
                                   ? AppTheme.darkCard
                                   : Colors.white),
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: ctrl.selectedCategory == cat
                                 ? AppTheme.primaryYellow
@@ -1297,8 +1188,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                     ? (ctrl.isDark ? 65 : 18)
                                     : (ctrl.isDark ? 35 : 8),
                               ),
-                              blurRadius: ctrl.selectedCategory == cat ? 12 : 6,
-                              offset: const Offset(0, 4),
+                              blurRadius: ctrl.selectedCategory == cat ? 10 : 5,
+                              offset: const Offset(0, 3),
                             ),
                           ],
                         ),
@@ -1306,8 +1197,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                           children: [
                             VehicleArt3D(
                               category: cat,
-                              width: 68,
-                              height: 46,
+                              width: 62,
+                              height: 42,
                               podium: true,
                             ),
                             const SizedBox(width: 12),
@@ -1328,7 +1219,9 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                         return 'Max ${rule?.maxTripDistanceKm.toInt() ?? 50} km — Choose Mini Cab';
                                       }
                                       final list = ctrl.freeCaptainsFor(cat);
-                                      if (list.isEmpty) return 'No free Captain within pickup radius';
+                                      if (list.isEmpty) {
+                                        return 'No free Captain within pickup radius';
+                                      }
                                       final nearestKm = OsmService.haversineKm(
                                         ctrl.pickupLatLng,
                                         list.first.location,
@@ -1336,9 +1229,14 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                       return '${list.length} free • Nearest $nearestKm km away';
                                     }(),
                                     style: TextStyle(
-                                        fontSize: 12,
-                                        color: allowed ? AppTheme.mutedText : AppTheme.dangerRed,
-                                        fontWeight: allowed ? FontWeight.normal : FontWeight.w700),
+                                      fontSize: 12,
+                                      color: allowed
+                                          ? AppTheme.mutedText
+                                          : AppTheme.dangerRed,
+                                      fontWeight: allowed
+                                          ? FontWeight.normal
+                                          : FontWeight.w700,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1348,7 +1246,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                   ? '--'
                                   : '₹${ctrl.estimateFareFor(cat)}',
                               style: const TextStyle(
-                                  fontWeight: FontWeight.w900, fontSize: 18),
+                                  fontWeight: FontWeight.w900, fontSize: 17),
                             ),
                           ],
                         ),
@@ -1356,6 +1254,120 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                     ),
                   );
                 }(),
+                if (!ctrl.isParcelMode &&
+                    cat == VehicleCategory.eRickshaw &&
+                    ctrl.selectedCategory == VehicleCategory.eRickshaw)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 4),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Shared (Save 35%)',
+                                style: TextStyle(fontSize: 12)),
+                            selected: ctrl.isSharedERickshaw,
+                            onSelected: (_) => ctrl.setSharedERickshaw(true),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Private E-Rickshaw',
+                                style: TextStyle(fontSize: 12)),
+                            selected: !ctrl.isSharedERickshaw,
+                            onSelected: (_) => ctrl.setSharedERickshaw(false),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+              if (ctrl.distanceKm > 80)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Long distance (${ctrl.distanceKm} km) — verify Drop location!',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                      color: AppTheme.dangerRed,
+                    ),
+                  ),
+                ),
+              if (!ctrl.isServiceAvailableNearby)
+                Container(
+                  margin: const EdgeInsets.only(top: 6, bottom: 4),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.dangerRed.withAlpha(25),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.dangerRed),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.location_off, color: AppTheme.dangerRed, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Service Unavailable in Area / 0 Captains within 25 km right now. Switch pickup city or check later.',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          ctrl.surgeEnabled
+                              ? Icons.trending_up
+                              : Icons.info_outline,
+                          size: 15,
+                          color: ctrl.surgeEnabled ? AppTheme.dangerRed : null,
+                        ),
+                        label: Text(
+                          ctrl.surgeEnabled
+                              ? 'Peak Surge Active • Breakup'
+                              : 'Zero Surge • Fare Breakup',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () => _openFareBreakupSheet(ctrl),
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.schedule, size: 15),
+                        label: Text(
+                          ctrl.scheduledFor == null
+                              ? 'Ride Now / Schedule'
+                              : 'Scheduled ${ctrl.scheduledFor!.hour.toString().padLeft(2, '0')}:${ctrl.scheduledFor!.minute.toString().padLeft(2, '0')}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () => _pickScheduleTime(ctrl),
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.person_add_alt_1, size: 15),
+                        label: Text(
+                          ctrl.riderName.isEmpty
+                              ? 'For Someone Else'
+                              : 'Rider: ${ctrl.riderName}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () => _openBookForOtherDialog(ctrl),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 6),
               TextField(
                 controller: _landmarkCtrl,
