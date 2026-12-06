@@ -1,0 +1,1624 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/config/app_config.dart';
+import '../core/localization/app_strings.dart';
+import '../models/passenger_models.dart';
+import '../services/native_bridge_service.dart';
+import '../services/osm_service.dart';
+import '../services/permission_service.dart';
+
+class PassengerController extends ChangeNotifier {
+  final Random _random = Random();
+  Timer? _resendTimer;
+  Timer? _pollTimer;
+  Timer? _etaTickTimer;
+  Timer? _confirmTimer;
+  Timer? _searchTimer;
+  StreamSubscription<Position>? _gpsSub;
+  final AudioPlayer _confirmAlertPlayer = AudioPlayer();
+  String _lastAcceptedAlertRideId = '';
+  int _confirmSecondsLeft = 60;
+  int _searchingSecondsLeft = 90;
+  String? _rideNotice;
+  DateTime? _scheduledFor;
+  String _riderName = '';
+  String _riderPhone = '';
+
+  bool _initializing = true;
+  bool _backendConfigured = false;
+  bool _gpsDisabled = false;
+  String _supabaseUrl = AppConfig.supabaseUrl;
+  String _supabaseAnonKey = AppConfig.supabaseAnonKey;
+
+  AppLanguage _language = AppLanguage.en;
+  bool _isDark = false;
+  PassengerProfile? _profile;
+  String _pendingPhone = '';
+  String _otpChannel = 'whatsapp';
+  int _resendSeconds = 0;
+
+  LatLng _pickupLatLng = const LatLng(26.4650, 79.5150);
+  String _pickupName = 'Detecting current GPS...';
+  LatLng? _dropLatLng;
+  String _dropName = '';
+  List<LatLng> _routePoints = [];
+  double _distanceKm = 0.0;
+
+  VehicleCategory _selectedCategory = VehicleCategory.eRickshaw;
+  bool _isSharedERickshaw = true;
+  String _paymentMethod = 'cash';
+  String _appliedPromoCode = '';
+  int _promoDiscountAmount = 0;
+
+  String _companyUpiId = '';
+  String _googlePlacesApiKey = '';
+  int _referralBonusAmount = 50;
+  int _referralRequiredRides = 2;
+  String _latestVersion = AppConfig.appVersionName;
+  int _latestVersionCode = AppConfig.appVersionCode;
+  String _apkUrl = '';
+  String _playStoreUrl = '';
+  String _releaseNotes = '';
+  bool _otaDismissed = false;
+  String _supportEmail = 'support@goturant.dpdns.org';
+  String _supportPhone = '+919236780472';
+  String _officeAddress = 'Faridapur, Kasolar, Kanpur Dehat, 209715, Uttar Pradesh';
+  String _activePaymentGateway = 'manual';
+  bool _surgeEnabled = false;
+  double _maxSurgeMultiplier = 1.5;
+  bool _mapplsEnabled = false;
+
+  String _bookingType = 'ride';
+  String _pickupLandmark = '';
+  String _receiverName = '';
+  String _receiverPhone = '';
+  double _parcelWeightKg = 3.0;
+  String _parcelDescription = '';
+  String _parcelPayer = 'sender';
+  String _lastPaymentOrderRef = '';
+  String _lastBroadcastIso = '';
+  Map<VehicleCategory, PricingRule> _pricing = {};
+  List<FreeCaptainMarker> _freeCaptains = [];
+  LiveRide? _activeRide;
+  LiveRide? _pendingPaymentCompletedRide;
+  List<LatLng> _captainApproachRoute = [];
+  double _captainDistanceKm = 0.0;
+  int _captainEtaSeconds = 0;
+
+  List<Map<String, dynamic>> _rideHistory = [];
+  List<Map<String, dynamic>> _walletTxns = [];
+  List<Map<String, dynamic>> _topupRequests = [];
+  List<Map<String, dynamic>> _availablePromos = [];
+  List<Map<String, dynamic>> _supportTickets = [];
+  List<OsmPlaceResult> _localPlaces = [];
+  List<OsmPlaceResult> _popularPlaces = [];
+  List<SavedPlace> _recentPlaces = [];
+  List<SavedPlace> _favoritePlaces = [];
+  String? _lastError;
+
+  PassengerController() {
+    _bootstrap();
+  }
+
+  // Getters
+  bool get initializing => _initializing;
+  bool get isBackendConfigured => _backendConfigured;
+  String get supabaseUrl => _supabaseUrl;
+  AppLanguage get language => _language;
+  bool get isDark => _isDark;
+  PassengerProfile? get profile => _profile;
+  bool get isLoggedIn => _profile != null;
+  bool get needsProfileSetup =>
+      _profile != null && _profile!.fullName.trim().isEmpty;
+
+  String get pendingPhone => _pendingPhone;
+  String get otpChannel => _otpChannel;
+  int get resendSeconds => _resendSeconds;
+  LatLng get pickupLatLng => _pickupLatLng;
+  String get pickupName => _pickupName;
+  LatLng? get dropLatLng => _dropLatLng;
+  String get dropName => _dropName;
+  List<LatLng> get routePoints => _routePoints;
+  double get distanceKm => _distanceKm;
+  VehicleCategory get selectedCategory => _selectedCategory;
+  bool get isSharedERickshaw => _isSharedERickshaw;
+  String get paymentMethod => _paymentMethod;
+  String get appliedPromoCode => _appliedPromoCode;
+  int get promoDiscountAmount => _promoDiscountAmount;
+  bool get gpsDisabled => _gpsDisabled;
+  String get companyUpiId => _companyUpiId;
+  String get googlePlacesApiKey => _googlePlacesApiKey;
+  int get referralBonusAmount => _referralBonusAmount;
+  int get referralRequiredRides => _referralRequiredRides;
+  String get latestVersion => _latestVersion;
+  bool get hasUpdateAvailable =>
+      !_otaDismissed && _latestVersionCode > AppConfig.appVersionCode;
+  String get releaseNotes => _releaseNotes;
+  String get updateDownloadUrl {
+    if (_apkUrl.isNotEmpty) return _apkUrl;
+    if (_playStoreUrl.isNotEmpty) return _playStoreUrl;
+    return AppConfig.websiteUrl;
+  }
+  String get supportEmail => _supportEmail;
+  String get supportPhone => _supportPhone;
+  String get officeAddress => _officeAddress;
+  String get activePaymentGateway => _activePaymentGateway;
+  bool get surgeEnabled => _surgeEnabled;
+  double get maxSurgeMultiplier => _maxSurgeMultiplier;
+  bool get mapplsEnabled => _mapplsEnabled;
+  String get bookingType => _bookingType;
+  bool get isParcelMode => _bookingType == 'parcel';
+  String get pickupLandmark => _pickupLandmark;
+  String get receiverName => _receiverName;
+  String get receiverPhone => _receiverPhone;
+  double get parcelWeightKg => _parcelWeightKg;
+  String get parcelDescription => _parcelDescription;
+  String get parcelPayer => _parcelPayer;
+  String get lastPaymentOrderRef => _lastPaymentOrderRef;
+  SupabaseClient get dbClient => _db;
+
+  void dismissOtaForSession() {
+    _otaDismissed = true;
+    notifyListeners();
+  }
+
+  void setBookingType(String type) {
+    _bookingType = type == 'parcel' ? 'parcel' : 'ride';
+    if (_bookingType == 'parcel' && _selectedCategory == VehicleCategory.cab) {
+      _selectedCategory = VehicleCategory.bike;
+    }
+    notifyListeners();
+  }
+
+  void setPickupLandmark(String val) {
+    _pickupLandmark = val;
+    notifyListeners();
+  }
+
+  void setParcelDetails({
+    String? receiverName,
+    String? receiverPhone,
+    double? weightKg,
+    String? description,
+    String? payer,
+  }) {
+    if (receiverName != null) _receiverName = receiverName;
+    if (receiverPhone != null) _receiverPhone = receiverPhone;
+    if (weightKg != null) _parcelWeightKg = weightKg;
+    if (description != null) _parcelDescription = description;
+    if (payer != null) _parcelPayer = payer;
+    notifyListeners();
+  }
+
+  bool isVehicleDistanceAllowed(VehicleCategory cat) {
+    if (_dropLatLng == null) return true;
+    final rule = _pricing[cat];
+    final maxTrip = rule?.maxTripDistanceKm ??
+        switch (cat) {
+          VehicleCategory.eRickshaw => 15.0,
+          VehicleCategory.bike => 40.0,
+          VehicleCategory.auto => 50.0,
+          VehicleCategory.cab => 600.0,
+        };
+    return _distanceKm <= maxTrip;
+  }
+  List<Map<String, dynamic>> get topupRequests => _topupRequests;
+  List<PricingRule> get pricingRules => _pricing.values.toList();
+  List<FreeCaptainMarker> get freeCaptains => _freeCaptains;
+  LiveRide? get activeRide => _activeRide;
+  LiveRide? get pendingPaymentCompletedRide => _pendingPaymentCompletedRide;
+  List<LatLng> get captainApproachRoute => _captainApproachRoute;
+  double get captainDistanceKm => _captainDistanceKm;
+  int get captainEtaSeconds => _captainEtaSeconds;
+  int get confirmSecondsLeft => _confirmSecondsLeft;
+  int get searchingSecondsLeft => _searchingSecondsLeft;
+  String? get rideNotice => _rideNotice;
+  DateTime? get scheduledFor => _scheduledFor;
+  String get riderName => _riderName;
+  String get riderPhone => _riderPhone;
+  PricingRule? pricingRuleFor(VehicleCategory cat) => _pricing[cat];
+  bool get isServiceAvailableNearby {
+    if (_freeCaptains.isEmpty) return false;
+    return _freeCaptains.any((c) =>
+        OsmService.haversineKm(_pickupLatLng, c.location) <= 25.0);
+  }
+  String get captainEtaFormatted {
+    final s = _captainEtaSeconds < 0 ? 0 : _captainEtaSeconds;
+    final mins = (s ~/ 60).toString().padLeft(2, '0');
+    final secs = (s % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+  List<Map<String, dynamic>> get rideHistory => _rideHistory;
+  List<Map<String, dynamic>> get walletTxns => _walletTxns;
+  List<Map<String, dynamic>> get availablePromos => _availablePromos;
+  List<Map<String, dynamic>> get supportTickets => _supportTickets;
+  List<OsmPlaceResult> get localPlaces => _localPlaces;
+  List<OsmPlaceResult> get popularPlaces => _popularPlaces;
+  List<SavedPlace> get recentPlaces => _recentPlaces;
+  List<SavedPlace> get favoritePlaces => _favoritePlaces;
+  String? get lastError => _lastError;
+
+  SupabaseClient get _db => Supabase.instance.client;
+
+  Future<void> _bootstrap() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedLang = prefs.getString('lang');
+      if (savedLang == 'hi') _language = AppLanguage.hi;
+      _isDark = prefs.getBool('pass_dark') ?? false;
+
+      _loadSavedPlacesFromPrefs(prefs);
+
+      final savedUrl = prefs.getString('supabase_url') ?? '';
+      final savedKey = prefs.getString('supabase_anon_key') ?? '';
+      if (_supabaseUrl.isEmpty && savedUrl.isNotEmpty) _supabaseUrl = savedUrl;
+      if (_supabaseAnonKey.isEmpty && savedKey.isNotEmpty) {
+        _supabaseAnonKey = savedKey;
+      }
+
+      if (_supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty) {
+        await _initSupabase(_supabaseUrl, _supabaseAnonKey);
+        final savedPhone = prefs.getString('passenger_phone') ?? '';
+        if (savedPhone.isNotEmpty) {
+          final existing = await _db
+              .from('profiles')
+              .select()
+              .eq('phone', savedPhone)
+              .maybeSingle();
+          if (existing != null) {
+            _profile = PassengerProfile.fromJson(existing);
+            unawaited(loadDashboardData());
+          }
+        }
+      }
+      unawaited(AppPermissionService.requestPassengerPermissions());
+    } catch (e) {
+      _lastError = e.toString();
+    } finally {
+      _initializing = false;
+      notifyListeners();
+    }
+  }
+
+  void _loadSavedPlacesFromPrefs(SharedPreferences prefs) {
+    final recRaw = prefs.getString('recent_places');
+    if (recRaw != null && recRaw.isNotEmpty) {
+      final list = jsonDecode(recRaw) as List<dynamic>;
+      _recentPlaces = list
+          .map((e) => SavedPlace.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+    final favRaw = prefs.getString('favorite_places');
+    if (favRaw != null && favRaw.isNotEmpty) {
+      final list = jsonDecode(favRaw) as List<dynamic>;
+      _favoritePlaces = list
+          .map((e) => SavedPlace.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+  }
+
+  Future<void> _persistPlaces() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'recent_places',
+      jsonEncode(_recentPlaces.map((e) => e.toJson()).toList()),
+    );
+    await prefs.setString(
+      'favorite_places',
+      jsonEncode(_favoritePlaces.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  bool isFavorite(String name) =>
+      _favoritePlaces.any((f) => f.name.toLowerCase() == name.toLowerCase());
+
+  Future<void> toggleFavoritePlace(String name, String area, LatLng pt) async {
+    final idx = _favoritePlaces
+        .indexWhere((f) => f.name.toLowerCase() == name.toLowerCase());
+    if (idx >= 0) {
+      _favoritePlaces.removeAt(idx);
+    } else {
+      _favoritePlaces.insert(
+        0,
+        SavedPlace(name: name, area: area, lat: pt.latitude, lng: pt.longitude),
+      );
+    }
+    await _persistPlaces();
+    notifyListeners();
+  }
+
+  Future<void> toggleTheme() async {
+    _isDark = !_isDark;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('pass_dark', _isDark);
+    notifyListeners();
+  }
+
+  Future<void> addRecentPlace(String name, String area, LatLng pt) async {
+    _recentPlaces
+        .removeWhere((r) => r.name.toLowerCase() == name.toLowerCase());
+    _recentPlaces.insert(
+      0,
+      SavedPlace(name: name, area: area, lat: pt.latitude, lng: pt.longitude),
+    );
+    if (_recentPlaces.length > 15) {
+      _recentPlaces = _recentPlaces.sublist(0, 15);
+    }
+    await _persistPlaces();
+    notifyListeners();
+  }
+
+  Future<void> _initSupabase(String url, String key) async {
+    try {
+      await Supabase.initialize(url: url, anonKey: key);
+    } catch (_) {}
+    _backendConfigured = true;
+  }
+
+  Future<String?> configureBackend(String url, String anonKey) async {
+    final cleanUrl = url.trim();
+    final cleanKey = anonKey.trim();
+    if (!cleanUrl.startsWith('https://') || cleanKey.length < 20) {
+      return 'Please enter a valid Supabase Project URL and Anon Key.';
+    }
+    try {
+      await _initSupabase(cleanUrl, cleanKey);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('supabase_url', cleanUrl);
+      await prefs.setString('supabase_anon_key', cleanKey);
+      _supabaseUrl = cleanUrl;
+      _supabaseAnonKey = cleanKey;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> toggleLanguage() async {
+    _language =
+        _language == AppLanguage.en ? AppLanguage.hi : AppLanguage.en;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('lang', _language.name);
+    notifyListeners();
+  }
+
+  // --- WhatsApp & SMS OTP Authentication ---
+  Future<String?> sendOtp(String rawPhone, String channel) async {
+    if (!_backendConfigured) {
+      return 'Backend not connected.';
+    }
+    final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 10) {
+      return 'Please enter a valid 10-digit mobile number.';
+    }
+    final formatted = '+91$digits';
+    try {
+      final res = await _db.functions.invoke(
+        'send-otp',
+        body: {'phone': formatted, 'channel': channel},
+      );
+      if (res.status != 200) {
+        return 'Failed to send OTP (${res.status}): ${res.data}';
+      }
+      _pendingPhone = formatted;
+      _otpChannel = channel;
+      _startResendCountdown();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'OTP send failed: $e';
+    }
+  }
+
+  void _startResendCountdown() {
+    _resendTimer?.cancel();
+    _resendSeconds = 30;
+    notifyListeners();
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_resendSeconds <= 1) {
+        _resendSeconds = 0;
+        t.cancel();
+      } else {
+        _resendSeconds--;
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<String?> verifyOtp(String code) async {
+    if (_pendingPhone.isEmpty) return 'Request OTP first.';
+    final cleanCode = code.trim();
+    if (cleanCode.length != 6) return 'Enter 6-digit OTP.';
+
+    try {
+      final res = await _db.functions.invoke(
+        'verify-otp',
+        body: {'phone': _pendingPhone, 'code': cleanCode},
+      );
+      if (res.status != 200) {
+        return 'Invalid or expired OTP. Please check and try again.';
+      }
+      await _ensureProfileExists(_pendingPhone);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('passenger_phone', _pendingPhone);
+      return null;
+    } catch (e) {
+      return 'OTP verification failed: $e';
+    }
+  }
+
+  Future<void> _ensureProfileExists(String phone) async {
+    final existing =
+        await _db.from('profiles').select().eq('phone', phone).maybeSingle();
+    if (existing != null) {
+      _profile = PassengerProfile.fromJson(existing);
+    } else {
+      final refCode = 'GT${1000 + _random.nextInt(8999)}';
+      final inserted = await _db
+          .from('profiles')
+          .insert({
+            'phone': phone,
+            'role': 'passenger',
+            'referral_code': refCode,
+            'onboarding_stage': 'started',
+          })
+          .select()
+          .single();
+      _profile = PassengerProfile.fromJson(inserted);
+    }
+    await loadDashboardData();
+    notifyListeners();
+  }
+
+  Future<void> _loadProfileByPhone(String phone) async {
+    final existing =
+        await _db.from('profiles').select().eq('phone', phone).maybeSingle();
+    if (existing != null) {
+      _profile = PassengerProfile.fromJson(existing);
+      await loadDashboardData();
+    }
+  }
+
+  Future<String?> saveProfile({
+    required String fullName,
+    required String gender,
+    required String emergencyName,
+    required String emergencyPhone,
+    String referredByCode = '',
+  }) async {
+    if (_profile == null) return 'Not logged in.';
+    try {
+      final cleanRef = referredByCode.trim().toUpperCase();
+      if (cleanRef.isNotEmpty && cleanRef == _profile!.referralCode.toUpperCase()) {
+        return 'You cannot use your own referral code.';
+      }
+      final updated = await _db
+          .from('profiles')
+          .update({
+            'full_name': fullName.trim(),
+            'gender': gender,
+            'emergency_contact_name': emergencyName.trim(),
+            'emergency_contact_phone': emergencyPhone.trim(),
+            'onboarding_stage': 'profile_done',
+            if (cleanRef.isNotEmpty) 'referred_by_code': cleanRef,
+          })
+          .eq('id', _profile!.id)
+          .select()
+          .single();
+      _profile = PassengerProfile.fromJson(updated);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> logout() async {
+    _pollTimer?.cancel();
+    _resendTimer?.cancel();
+    _gpsSub?.cancel();
+    _confirmTimer?.cancel();
+    _searchTimer?.cancel();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('passenger_phone');
+    _profile = null;
+    _activeRide = null;
+    _pendingPaymentCompletedRide = null;
+    notifyListeners();
+  }
+
+  Future<String?> deleteMyAccount() async {
+    if (_profile == null) return 'Not logged in.';
+    try {
+      await _db.from('profiles').delete().eq('id', _profile!.id);
+      await logout();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // --- GPS, OpenStreetMap, Local Landmarks & Live Data ---
+  Future<void> loadDashboardData() async {
+    if (!_backendConfigured || _profile == null) return;
+    await Future.wait([
+      detectCurrentGpsPickup(),
+      refreshPricingAndSettings(),
+      refreshFreeCaptains(),
+      refreshActiveRide(),
+      refreshHistoryAndWallet(),
+      refreshLocalPlacesAndPromos(),
+    ]);
+    _startLivePolling();
+    _syncBackgroundMonitor();
+    await checkBroadcastNotifications();
+  }
+
+  Future<void> _syncBackgroundMonitor() async {
+    if (_profile == null || !_backendConfigured) return;
+    await NativeBridgeService.startBackgroundMonitor(
+      supabaseUrl: _supabaseUrl,
+      supabaseKey: _supabaseAnonKey,
+      role: 'passenger',
+      entityId: _profile!.id,
+      profileId: _profile!.id,
+      lat: _pickupLatLng.latitude,
+      lng: _pickupLatLng.longitude,
+    );
+  }
+
+  Future<void> checkBroadcastNotifications() async {
+    if (_profile == null || !_backendConfigured) return;
+    try {
+      var q = _db
+          .from('broadcast_notifications')
+          .select()
+          .inFilter('target_role', ['all', 'passenger', 'single'])
+          .order('created_at', ascending: false)
+          .limit(3);
+      final rows = await q;
+      if ((rows as List).isEmpty) return;
+      final first = Map<String, dynamic>.from(rows.first as Map);
+      final createdAt = (first['created_at'] ?? '').toString();
+      if (createdAt.isEmpty || createdAt == _lastBroadcastIso) return;
+      final isFirstBoot = _lastBroadcastIso.isEmpty;
+      _lastBroadcastIso = createdAt;
+      if (isFirstBoot) return;
+      if (first['target_role'] == 'single' &&
+          first['target_profile_id']?.toString() != _profile!.id) {
+        return;
+      }
+      await NativeBridgeService.showBigBroadcast(
+        title: (first['title'] ?? 'GoTurant').toString(),
+        body: (first['body'] ?? '').toString(),
+      );
+    } catch (_) {}
+  }
+
+  void _startLivePolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (_profile == null || !_backendConfigured) return;
+      await refreshFreeCaptains();
+      await refreshActiveRide();
+      await checkBroadcastNotifications();
+    });
+  }
+
+  void _ensureEtaCountdown() {
+    _etaTickTimer?.cancel();
+    if (_activeRide != null &&
+        (_activeRide!.status == 'accepted' ||
+            _activeRide!.status == 'arriving') &&
+        _activeRide!.assignedCaptain != null) {
+      _etaTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (_captainEtaSeconds > 0) {
+          _captainEtaSeconds--;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  Future<void> openDeviceLocationSettings() async {
+    await Geolocator.openLocationSettings();
+  }
+
+  void _ensureGpsStream() {
+    if (_gpsSub != null) return;
+    _gpsSub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 25,
+      ),
+    ).listen((pos) async {
+      final pt = LatLng(pos.latitude, pos.longitude);
+      _gpsDisabled = false;
+      if (_dropLatLng == null && _activeRide == null) {
+        _pickupLatLng = pt;
+        if (_pickupName == 'Detecting current GPS...' ||
+            _pickupName == 'Tap to search pickup location' ||
+            _pickupName == 'Current GPS Location') {
+          _pickupName = await OsmService.reverseGeocode(
+            pt,
+            googlePlacesApiKey: _googlePlacesApiKey,
+            supabaseClient: _db,
+            mapplsEnabled: _mapplsEnabled,
+          );
+        }
+        notifyListeners();
+      }
+    }, onError: (_) {});
+  }
+
+  Future<void> detectCurrentGpsPickup() async {
+    bool hasAnchor = false;
+    try {
+      final serviceOn = await Geolocator.isLocationServiceEnabled();
+      _gpsDisabled = !serviceOn;
+      if (!serviceOn) {
+        notifyListeners();
+      }
+
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        _pickupName = 'Enable GPS or tap to search pickup';
+        notifyListeners();
+        return;
+      }
+
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) {
+        hasAnchor = true;
+        _pickupLatLng = LatLng(last.latitude, last.longitude);
+        _pickupName = await OsmService.reverseGeocode(
+          _pickupLatLng,
+          googlePlacesApiKey: _googlePlacesApiKey,
+          supabaseClient: _db,
+          mapplsEnabled: _mapplsEnabled,
+        );
+        notifyListeners();
+      }
+
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+      } catch (_) {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+      }
+      _gpsDisabled = false;
+      _pickupLatLng = LatLng(pos.latitude, pos.longitude);
+      _pickupName = await OsmService.reverseGeocode(
+        _pickupLatLng,
+        googlePlacesApiKey: _googlePlacesApiKey,
+        supabaseClient: _db,
+        mapplsEnabled: _mapplsEnabled,
+      );
+      await _recomputeRoute();
+      _ensureGpsStream();
+      notifyListeners();
+    } catch (_) {
+      if (!hasAnchor) {
+        _pickupName = 'Tap to search pickup location';
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> setPickupPlace(String name, LatLng point,
+      {String area = ''}) async {
+    _pickupName = name;
+    _pickupLatLng = point;
+    await addRecentPlace(name, area.isEmpty ? name : area, point);
+    await _recomputeRoute();
+    notifyListeners();
+  }
+
+  Future<void> setDropPlace(String name, LatLng point,
+      {String area = ''}) async {
+    _dropName = name;
+    _dropLatLng = point;
+    await addRecentPlace(name, area.isEmpty ? name : area, point);
+    await _recomputeRoute();
+    notifyListeners();
+  }
+
+  void clearDropPlace() {
+    _dropLatLng = null;
+    _dropName = '';
+    _routePoints = [];
+    _distanceKm = 0.0;
+    notifyListeners();
+  }
+
+  Future<void> _recomputeRoute() async {
+    if (_dropLatLng == null) {
+      _routePoints = [];
+      _distanceKm = 0.0;
+      return;
+    }
+    final res = await OsmService.fetchRoadRoute(
+      _pickupLatLng,
+      _dropLatLng!,
+      supabaseClient: _db,
+      mapplsEnabled: _mapplsEnabled,
+    );
+    _routePoints = res.polyline;
+    _distanceKm = res.distanceKm;
+  }
+
+  Future<void> refreshPricingAndSettings() async {
+    final priceRows = await _db.from('pricing_rules').select();
+    final Map<VehicleCategory, PricingRule> nextMap = {};
+    for (final row in priceRows) {
+      final rule = PricingRule.fromJson(row);
+      nextMap[rule.category] = rule;
+    }
+    _pricing = nextMap;
+
+    final settings =
+        await _db.from('app_settings').select().eq('id', 1).maybeSingle();
+    if (settings != null) {
+      _companyUpiId = (settings['company_upi_id'] ?? '').toString();
+      _googlePlacesApiKey =
+          (settings['google_places_api_key'] ?? '').toString();
+      _referralBonusAmount =
+          (settings['referral_bonus_amount'] as num? ?? 50).toInt();
+      _referralRequiredRides =
+          (settings['referral_required_rides'] as num? ?? 2).toInt();
+      _latestVersion =
+          (settings['passenger_latest_version'] ?? AppConfig.appVersionName)
+              .toString();
+      _latestVersionCode = (settings['passenger_min_version_code'] as num? ??
+              AppConfig.appVersionCode)
+          .toInt();
+      _apkUrl = (settings['passenger_apk_url'] ?? '').toString();
+      _playStoreUrl = (settings['passenger_play_store_url'] ?? '').toString();
+      _releaseNotes = (settings['passenger_release_notes'] ?? '').toString();
+      _supportEmail =
+          (settings['support_email'] ?? 'support@goturant.dpdns.org')
+              .toString();
+      _supportPhone = (settings['support_phone'] ?? '+919236780472').toString();
+      _officeAddress = (settings['office_address'] ??
+              'Faridapur, Kasolar, Kanpur Dehat, 209715, Uttar Pradesh')
+          .toString();
+      _activePaymentGateway =
+          (settings['active_payment_gateway'] ?? 'manual').toString();
+      _surgeEnabled = settings['surge_enabled'] == true;
+      _maxSurgeMultiplier =
+          (settings['max_surge_multiplier'] as num? ?? 1.5).toDouble();
+      _mapplsEnabled = settings['mappls_enabled'] == true;
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshLocalPlacesAndPromos() async {
+    final places = await _db.from('local_places').select();
+    _localPlaces = (places as List<dynamic>).map((p) {
+      final m = p as Map<String, dynamic>;
+      return OsmPlaceResult(
+        name: (m['name'] ?? '').toString(),
+        displayName: '${m['area'] ?? ''}, ${m['city'] ?? ''}',
+        point: LatLng(
+          (m['lat'] as num).toDouble(),
+          (m['lng'] as num).toDouble(),
+        ),
+        isLocalLandmark: true,
+      );
+    }).toList();
+
+    _popularPlaces = (places as List<dynamic>)
+        .where((p) => p['is_popular'] == true)
+        .map((p) {
+      final m = p as Map<String, dynamic>;
+      return OsmPlaceResult(
+        name: (m['name'] ?? '').toString(),
+        displayName: '${m['area'] ?? ''}, ${m['city'] ?? ''}',
+        point: LatLng(
+          (m['lat'] as num).toDouble(),
+          (m['lng'] as num).toDouble(),
+        ),
+        isLocalLandmark: true,
+      );
+    }).toList();
+
+    final promos =
+        await _db.from('promo_codes').select().eq('is_active', true);
+    _availablePromos = List<Map<String, dynamic>>.from(promos as List);
+    notifyListeners();
+  }
+
+  /// Fetches ONLY Captains who are KYC Approved AND ON DUTY AND FREE.
+  Future<void> refreshFreeCaptains() async {
+    final rows = await _db
+        .from('captains')
+        .select('*, profiles:profile_id(full_name, phone)')
+        .eq('kyc_status', 'approved')
+        .eq('duty_status', 'free');
+
+    _freeCaptains = (rows as List<dynamic>).map((row) {
+      final map = row as Map<String, dynamic>;
+      final prof = map['profiles'] as Map<String, dynamic>?;
+      return FreeCaptainMarker(
+        id: map['id'].toString(),
+        category: VehicleCategoryDb.fromDb(map['vehicle_category'].toString()),
+        location: LatLng(
+          (map['current_lat'] as num).toDouble(),
+          (map['current_lng'] as num).toDouble(),
+        ),
+        vehicleNumber: (map['vehicle_number'] ?? '').toString(),
+        vehicleModel: (map['vehicle_model'] ?? '').toString(),
+        rating: (map['rating'] as num? ?? 4.8).toDouble(),
+        name: (prof?['full_name'] ?? 'Captain').toString(),
+        phone: (prof?['phone'] ?? '').toString(),
+      );
+    }).toList();
+    notifyListeners();
+  }
+
+  List<FreeCaptainMarker> freeCaptainsFor(VehicleCategory cat) {
+    final rule = _pricing[cat];
+    final maxRad = rule?.maxPickupRadiusKm ??
+        switch (cat) {
+          VehicleCategory.eRickshaw => 3.0,
+          VehicleCategory.bike => 4.0,
+          VehicleCategory.auto => 5.0,
+          VehicleCategory.cab => 10.0,
+        };
+    final list = _freeCaptains.where((c) {
+      if (c.category != cat) return false;
+      return OsmService.haversineKm(_pickupLatLng, c.location) <= maxRad + 0.5;
+    }).toList();
+    list.sort((a, b) => OsmService.haversineKm(_pickupLatLng, a.location)
+        .compareTo(OsmService.haversineKm(_pickupLatLng, b.location)));
+    return list;
+  }
+
+  int estimateFareFor(VehicleCategory cat) {
+    if (_dropLatLng == null) return 0;
+    final rule = _pricing[cat];
+    if (rule == null) return 0;
+    final base = rule.estimateFare(
+      _distanceKm,
+      isSharedERickshaw:
+          !isParcelMode && cat == VehicleCategory.eRickshaw && _isSharedERickshaw,
+      isParcel: isParcelMode,
+      surgeEnabled: _surgeEnabled,
+      maxSurgeCap: _maxSurgeMultiplier,
+    );
+    final discounted = base - _promoDiscountAmount;
+    return discounted < 10 ? 10 : discounted;
+  }
+
+  void selectCategory(VehicleCategory cat) {
+    _selectedCategory = cat;
+    notifyListeners();
+  }
+
+  void setSharedERickshaw(bool shared) {
+    _isSharedERickshaw = shared;
+    notifyListeners();
+  }
+
+  void setPaymentMethod(String method) {
+    _paymentMethod = method;
+    notifyListeners();
+  }
+
+  void setScheduledFor(DateTime? dt) {
+    _scheduledFor = dt;
+    notifyListeners();
+  }
+
+  void setRiderForOther(String name, String phone) {
+    _riderName = name.trim();
+    _riderPhone = phone.trim();
+    notifyListeners();
+  }
+
+  void clearRideNotice() {
+    _rideNotice = null;
+    notifyListeners();
+  }
+
+  Future<String?> applyPromoCode(String code) async {
+    final clean = code.trim().toUpperCase();
+    if (clean.isEmpty) {
+      _appliedPromoCode = '';
+      _promoDiscountAmount = 0;
+      notifyListeners();
+      return null;
+    }
+    final row = await _db
+        .from('promo_codes')
+        .select()
+        .eq('code', clean)
+        .eq('is_active', true)
+        .maybeSingle();
+    if (row == null) {
+      return 'Invalid or expired promo code.';
+    }
+    final rule = _pricing[_selectedCategory];
+    final baseFare = rule?.estimateFare(
+          _distanceKm,
+          isSharedERickshaw:
+              _selectedCategory == VehicleCategory.eRickshaw &&
+                  _isSharedERickshaw,
+        ) ??
+        50;
+    final pct = (row['discount_percent'] as num).toInt();
+    final maxDisc = (row['max_discount'] as num).toInt();
+    final calc = ((baseFare * pct) / 100).round();
+    _appliedPromoCode = clean;
+    _promoDiscountAmount = calc > maxDisc ? maxDisc : calc;
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> bookRide({bool parcelSafetyConfirmed = false}) async {
+    if (_profile == null) return 'Please login first.';
+    if (_dropLatLng == null) return 'Please select a drop location.';
+    final rule = _pricing[_selectedCategory];
+    if (rule == null) return 'Pricing rules not loaded from server.';
+
+    if (!isVehicleDistanceAllowed(_selectedCategory)) {
+      return 'Trip distance (${_distanceKm.toStringAsFixed(1)} km) is above the ${rule.maxTripDistanceKm.round()} km limit for ${_selectedCategory.displayName}. Please choose Mini Cab for long trips.';
+    }
+
+    if (isParcelMode) {
+      if (_selectedCategory == VehicleCategory.cab || !rule.parcelEnabled) {
+        return 'Parcel delivery supports Bike (<=5 kg), Auto (<=25 kg), or E-Rickshaw (<=50 kg).';
+      }
+      if (_receiverName.trim().isEmpty ||
+          _receiverPhone.replaceAll(RegExp(r'\D'), '').length < 10) {
+        return 'Enter Parcel Receiver Name and 10-digit Mobile Number.';
+      }
+      if (_parcelWeightKg <= 0 || _parcelWeightKg > rule.parcelMaxWeightKg) {
+        return '${_selectedCategory.displayName} parcel max weight is ${rule.parcelMaxWeightKg.toInt()} kg.';
+      }
+      if (!parcelSafetyConfirmed) {
+        return 'Please confirm the parcel contains NO prohibited or illegal items.';
+      }
+    }
+
+    final matchingFree = freeCaptainsFor(_selectedCategory);
+    if (matchingFree.isEmpty) {
+      return 'No free ON-DUTY ${_selectedCategory.displayName} Captain found within ${rule.maxPickupRadiusKm} km pickup radius right now.';
+    }
+
+    final rawFare = rule.estimateFare(
+      _distanceKm,
+      isSharedERickshaw:
+          !isParcelMode &&
+              _selectedCategory == VehicleCategory.eRickshaw &&
+              _isSharedERickshaw,
+      isParcel: isParcelMode,
+      surgeEnabled: _surgeEnabled,
+      maxSurgeCap: _maxSurgeMultiplier,
+    );
+    final finalFare = (rawFare - _promoDiscountAmount).clamp(10, 25000);
+
+    if (_paymentMethod == 'wallet' && _profile!.walletBalance < finalFare) {
+      return 'Insufficient Wallet balance (₹${_profile!.walletBalance}). Please add money or choose Cash/UPI.';
+    }
+
+    final commission = ((finalFare * rule.commissionPercent) / 100).round();
+    final otp = (1000 + _random.nextInt(9000)).toString();
+    final dropOtp = (1000 + _random.nextInt(9000)).toString();
+    final rideCode = '${isParcelMode ? 'GP' : 'GT'}-${1000 + _random.nextInt(8999)}';
+    final surgeApplied = _surgeEnabled
+        ? rule.surgeMultiplier.clamp(1.0, _maxSurgeMultiplier)
+        : 1.0;
+
+    try {
+      _rideNotice = null;
+      final inserted = await _db.from('rides').insert({
+        'ride_code': rideCode,
+        'booking_type': _bookingType,
+        'passenger_id': _profile!.id,
+        'vehicle_category': _selectedCategory.dbKey,
+        'is_shared_erickshaw':
+            !isParcelMode &&
+                _selectedCategory == VehicleCategory.eRickshaw &&
+                _isSharedERickshaw,
+        'pickup_name': _pickupName,
+        'pickup_landmark': _pickupLandmark.trim(),
+        'pickup_lat': _pickupLatLng.latitude,
+        'pickup_lng': _pickupLatLng.longitude,
+        'drop_name': _dropName,
+        'drop_lat': _dropLatLng!.latitude,
+        'drop_lng': _dropLatLng!.longitude,
+        'distance_km': _distanceKm,
+        'estimated_fare': rawFare,
+        'discount_amount': _promoDiscountAmount,
+        'final_fare': finalFare,
+        'surge_multiplier': surgeApplied,
+        'commission_amount': commission,
+        'payment_method': _paymentMethod,
+        'payment_status': 'pending',
+        'is_scheduled': _scheduledFor != null,
+        'scheduled_for': _scheduledFor?.toIso8601String(),
+        'rider_name': _riderName,
+        'rider_phone': _riderPhone,
+        'sender_name': _profile!.fullName,
+        'sender_phone': _profile!.phone,
+        'receiver_name': isParcelMode ? _receiverName.trim() : '',
+        'receiver_phone': isParcelMode
+            ? '+91${_receiverPhone.replaceAll(RegExp(r'\D'), '')}'
+            : '',
+        'parcel_weight_kg': isParcelMode ? _parcelWeightKg : 0,
+        'parcel_description': isParcelMode ? _parcelDescription.trim() : '',
+        'parcel_payer': isParcelMode ? _parcelPayer : 'sender',
+        'passenger_confirmed': false,
+        'otp': otp,
+        'drop_otp': dropOtp,
+        'status': 'searching',
+      }).select().single();
+
+      try {
+        await _db.rpc('dispatch_assign_next_captain', params: {
+          'p_ride_id': inserted['id'],
+        });
+      } catch (_) {}
+
+      _scheduledFor = null;
+      _riderName = '';
+      _riderPhone = '';
+      _pickupLandmark = '';
+      _bookingType = 'ride';
+      _startSearchTimeout();
+      await refreshActiveRide();
+      return null;
+    } catch (e) {
+      return 'Booking failed: $e';
+    }
+  }
+
+  LiveRide _rideFromRow(Map<String, dynamic> row) {
+    FreeCaptainMarker? capMarker;
+    if (row['captains'] != null) {
+      final c = row['captains'] as Map<String, dynamic>;
+      final p = c['profiles'] as Map<String, dynamic>?;
+      capMarker = FreeCaptainMarker(
+        id: c['id'].toString(),
+        category: VehicleCategoryDb.fromDb(c['vehicle_category'].toString()),
+        location: LatLng(
+          (c['current_lat'] as num).toDouble(),
+          (c['current_lng'] as num).toDouble(),
+        ),
+        vehicleNumber: (c['vehicle_number'] ?? '').toString(),
+        vehicleModel: (c['vehicle_model'] ?? '').toString(),
+        rating: (c['rating'] as num? ?? 4.8).toDouble(),
+        name: (p?['full_name'] ?? 'Captain').toString(),
+        phone: (p?['phone'] ?? '').toString(),
+        profilePhotoUrl: (c['profile_photo_url'] ?? '').toString(),
+      );
+    }
+
+    final rawChats = row['quick_chat'] as List<dynamic>? ?? [];
+    final chats = rawChats
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return LiveRide(
+      id: row['id'].toString(),
+      rideCode: (row['ride_code'] ?? '').toString(),
+      captainId: row['captain_id']?.toString(),
+      category: VehicleCategoryDb.fromDb(row['vehicle_category'].toString()),
+      pickupName: (row['pickup_name'] ?? '').toString(),
+      pickupLatLng: LatLng(
+        (row['pickup_lat'] as num).toDouble(),
+        (row['pickup_lng'] as num).toDouble(),
+      ),
+      dropName: (row['drop_name'] ?? '').toString(),
+      dropLatLng: LatLng(
+        (row['drop_lat'] as num).toDouble(),
+        (row['drop_lng'] as num).toDouble(),
+      ),
+      distanceKm: (row['distance_km'] as num).toDouble(),
+      actualDistanceKm: (row['actual_distance_km'] as num?)?.toDouble(),
+      extraKmFare: (row['extra_km_fare'] as num? ?? 0).toInt(),
+      finalFare: (row['final_fare'] as num).toInt(),
+      paymentMethod: (row['payment_method'] ?? 'cash').toString(),
+      paymentStatus: (row['payment_status'] ?? 'pending').toString(),
+      otp: (row['otp'] ?? '').toString(),
+      dropOtp: (row['drop_otp'] ?? '').toString(),
+      status: (row['status'] ?? 'searching').toString(),
+      passengerConfirmed: row['passenger_confirmed'] == true,
+      acceptedAt: row['accepted_at'] != null
+          ? DateTime.tryParse(row['accepted_at'].toString())
+          : null,
+      scheduledFor: row['scheduled_for'] != null
+          ? DateTime.tryParse(row['scheduled_for'].toString())
+          : null,
+      riderName: (row['rider_name'] ?? '').toString(),
+      riderPhone: (row['rider_phone'] ?? '').toString(),
+      quickChat: chats,
+      passengerRating: (row['passenger_rating'] as num?)?.toInt(),
+      sosTriggered: row['sos_triggered'] == true,
+      assignedCaptain: capMarker,
+      bookingType: (row['booking_type'] ?? 'ride').toString(),
+      pickupLandmark: (row['pickup_landmark'] ?? '').toString(),
+      receiverName: (row['receiver_name'] ?? '').toString(),
+      receiverPhone: (row['receiver_phone'] ?? '').toString(),
+      parcelWeightKg: (row['parcel_weight_kg'] as num? ?? 0).toDouble(),
+      parcelDescription: (row['parcel_description'] ?? '').toString(),
+      parcelPayer: (row['parcel_payer'] ?? 'sender').toString(),
+      durationMin: (row['duration_min'] as num? ?? 0).toInt(),
+      pickupDistanceKm: (row['pickup_distance_km'] as num? ?? 0.5).toDouble(),
+    );
+  }
+
+  void _startSearchTimeout() {
+    _searchTimer?.cancel();
+    _searchingSecondsLeft = 90;
+    _searchTimer = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if (_activeRide == null || _activeRide!.status != 'searching') {
+        t.cancel();
+        return;
+      }
+      if (_searchingSecondsLeft == 65 || _searchingSecondsLeft == 40) {
+        try {
+          await _db.rpc('dispatch_assign_next_captain', params: {
+            'p_ride_id': _activeRide!.id,
+          });
+        } catch (_) {}
+      }
+      if (_searchingSecondsLeft <= 1) {
+        t.cancel();
+        _rideNotice =
+            'No nearby Captain accepted within 90s. Try another vehicle or check again.';
+        await cancelActiveRide();
+      } else {
+        _searchingSecondsLeft--;
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<void> _triggerConfirmAlert(String rideId) async {
+    if (_lastAcceptedAlertRideId == rideId) return;
+    _lastAcceptedAlertRideId = rideId;
+    try {
+      await _confirmAlertPlayer.setReleaseMode(ReleaseMode.loop);
+      await _confirmAlertPlayer.play(AssetSource('sounds/ride_alert.wav'));
+    } catch (_) {
+      SystemSound.play(SystemSoundType.alert);
+    }
+    HapticFeedback.heavyImpact();
+    _confirmTimer?.cancel();
+    _confirmSecondsLeft = 60;
+    _confirmTimer = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if (_activeRide == null ||
+          _activeRide!.status != 'accepted' ||
+          _activeRide!.passengerConfirmed) {
+        t.cancel();
+        await _stopConfirmAlert();
+        return;
+      }
+      if (_confirmSecondsLeft % 3 == 0) {
+        HapticFeedback.heavyImpact();
+      }
+      if (_confirmSecondsLeft <= 1) {
+        t.cancel();
+        await _stopConfirmAlert();
+        _rideNotice = 'Ride auto-cancelled (no confirmation within 60 seconds).';
+        await cancelActiveRide();
+      } else {
+        _confirmSecondsLeft--;
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<void> _stopConfirmAlert() async {
+    _confirmTimer?.cancel();
+    try {
+      await _confirmAlertPlayer.stop();
+    } catch (_) {}
+  }
+
+  Future<void> confirmAcceptedRide() async {
+    if (_activeRide == null) return;
+    await _stopConfirmAlert();
+    await _db
+        .from('rides')
+        .update({'passenger_confirmed': true}).eq('id', _activeRide!.id);
+    await refreshActiveRide();
+  }
+
+  Future<void> sendQuickChat(String text) async {
+    if (_activeRide == null || text.trim().isEmpty) return;
+    final list = List<Map<String, dynamic>>.from(_activeRide!.quickChat);
+    list.add({
+      'sender': 'passenger',
+      'text': text.trim(),
+      'at': DateTime.now().toIso8601String(),
+    });
+    await _db
+        .from('rides')
+        .update({'quick_chat': list}).eq('id', _activeRide!.id);
+    await refreshActiveRide();
+  }
+
+  Future<void> submitRideRating(
+      String rideId, String? captainId, int stars, String review) async {
+    await _db.from('rides').update({
+      'passenger_rating': stars,
+      'passenger_review': review.trim(),
+    }).eq('id', rideId);
+    if (captainId != null && captainId.isNotEmpty) {
+      try {
+        final cap = await _db
+            .from('captains')
+            .select('rating, rating_count')
+            .eq('id', captainId)
+            .maybeSingle();
+        if (cap != null) {
+          final oldR = (cap['rating'] as num? ?? 4.8).toDouble();
+          final cnt = (cap['rating_count'] as num? ?? 1).toInt();
+          final nextCnt = cnt + 1;
+          final nextR =
+              double.parse((((oldR * cnt) + stars) / nextCnt).toStringAsFixed(1));
+          await _db.from('captains').update({
+            'rating': nextR,
+            'rating_count': nextCnt,
+          }).eq('id', captainId);
+        }
+      } catch (_) {}
+    }
+    await refreshActiveRide();
+    await refreshHistoryAndWallet();
+  }
+
+  Future<void> refreshActiveRide() async {
+    if (_profile == null) return;
+    final rows = await _db
+        .from('rides')
+        .select('*, captains:captain_id(*, profiles:profile_id(full_name, phone))')
+        .eq('passenger_id', _profile!.id)
+        .inFilter('status', ['searching', 'accepted', 'arriving', 'started'])
+        .order('created_at', ascending: false)
+        .limit(1);
+
+    if ((rows as List).isEmpty) {
+      _activeRide = null;
+      _captainApproachRoute = [];
+      _captainDistanceKm = 0.0;
+      _captainEtaSeconds = 0;
+      _etaTickTimer?.cancel();
+      // Check if latest completed ride still awaits payment confirmation
+      final latestDone = await _db
+          .from('rides')
+          .select('*, captains:captain_id(*, profiles:profile_id(full_name, phone))')
+          .eq('passenger_id', _profile!.id)
+          .eq('status', 'completed')
+          .eq('payment_status', 'pending')
+          .order('created_at', ascending: false)
+          .limit(1);
+      if ((latestDone as List).isNotEmpty) {
+        _pendingPaymentCompletedRide =
+            _rideFromRow(latestDone.first as Map<String, dynamic>);
+      } else {
+        _pendingPaymentCompletedRide = null;
+      }
+    } else {
+      _activeRide = _rideFromRow(rows.first as Map<String, dynamic>);
+      _pendingPaymentCompletedRide = null;
+      if (_activeRide!.status != 'searching') {
+        _searchTimer?.cancel();
+      }
+      if (_activeRide!.status == 'accepted' &&
+          !_activeRide!.passengerConfirmed) {
+        unawaited(_triggerConfirmAlert(_activeRide!.id));
+      } else {
+        unawaited(_stopConfirmAlert());
+      }
+      final cap = _activeRide!.assignedCaptain;
+      if (cap != null &&
+          (_activeRide!.status == 'accepted' ||
+              _activeRide!.status == 'arriving')) {
+        final routeRes = await OsmService.fetchRoadRoute(
+          cap.location,
+          _activeRide!.pickupLatLng,
+        );
+        _captainApproachRoute = routeRes.polyline;
+        _captainDistanceKm = routeRes.distanceKm;
+        // Speed ~18 km/h => ~200 sec/km; clamp to realistic pickup ETA
+        final estSecs = (_captainDistanceKm <= 0.08)
+            ? 20
+            : (_captainDistanceKm * 200).round().clamp(30, 3600);
+        _captainEtaSeconds = estSecs;
+        _ensureEtaCountdown();
+      } else {
+        _captainApproachRoute = [];
+        _captainDistanceKm = 0.0;
+        _captainEtaSeconds = 0;
+        _etaTickTimer?.cancel();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<String?> createAndLaunchPaymentOrder({
+    required int amount,
+    required String purpose, // 'ride_payment' | 'parcel_payment' | 'passenger_wallet_topup'
+    String? rideId,
+  }) async {
+    if (_profile == null) return 'Please login first.';
+    if (amount < 1 || amount > 25000) return 'Enter a valid amount (₹1 – ₹25,000).';
+    try {
+      final res = await _db.functions.invoke('create-payment-order', body: {
+        'purpose': purpose,
+        'amount': amount,
+        'profile_id': _profile!.id,
+        'ride_id': rideId,
+        'customer_name': _profile!.fullName,
+        'customer_phone': _profile!.phone,
+      });
+      final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
+      if (map != null && map['ok'] == true && map['payment_url'] != null) {
+        _lastPaymentOrderRef = (map['order_ref'] ?? '').toString();
+        notifyListeners();
+        final uri = Uri.tryParse(map['payment_url'].toString());
+        if (uri != null) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        return null;
+      }
+      return (map?['error'] ?? 'Online gateway not active yet (KYC Pending).').toString();
+    } catch (e) {
+      return 'Payment initiation failed: $e';
+    }
+  }
+
+  Future<bool> verifyPaymentOrder({String? orderRef, String? rideId}) async {
+    final ref = (orderRef ?? _lastPaymentOrderRef).trim();
+    if (ref.isEmpty && (rideId == null || rideId.isEmpty)) return false;
+    try {
+      final res = await _db.functions.invoke('verify-payment-order', body: {
+        if (ref.isNotEmpty) 'order_ref': ref,
+        if (rideId != null && rideId.isNotEmpty) 'ride_id': rideId,
+      });
+      final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
+      final paid = map?['paid'] == true;
+      if (paid) {
+        _pendingPaymentCompletedRide = null;
+        await refreshActiveRide();
+        await refreshHistoryAndWallet();
+      }
+      return paid;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> cancelActiveRide() async {
+    if (_activeRide == null) return;
+    final ride = _activeRide!;
+    await _db.from('rides').update({'status': 'cancelled'}).eq('id', ride.id);
+    if (ride.captainId != null) {
+      await _db
+          .from('captains')
+          .update({'duty_status': 'free'}).eq('id', ride.captainId!);
+    }
+    _activeRide = null;
+    await refreshHistoryAndWallet();
+    notifyListeners();
+  }
+
+  // --- SOS Emergency Safety Actions ---
+  Future<void> triggerSosAlert() async {
+    if (_profile == null) return;
+    final lat = _pickupLatLng.latitude;
+    final lng = _pickupLatLng.longitude;
+
+    await _db.from('sos_alerts').insert({
+      'ride_id': _activeRide?.id,
+      'triggered_by_phone': _profile!.phone,
+      'triggered_by_role': 'passenger',
+      'lat': lat,
+      'lng': lng,
+      'status': 'active',
+    });
+
+    if (_activeRide != null) {
+      await _db
+          .from('rides')
+          .update({'sos_triggered': true}).eq('id', _activeRide!.id);
+    }
+    await refreshActiveRide();
+  }
+
+  Future<void> callNumber(String phone) async {
+    final uri = Uri(scheme: 'tel', path: phone);
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> shareLiveLocationOnWhatsApp() async {
+    final cap = _activeRide?.assignedCaptain;
+    final lat = cap?.location.latitude ?? _pickupLatLng.latitude;
+    final lng = cap?.location.longitude ?? _pickupLatLng.longitude;
+    final eta = _activeRide != null ? 'ETA: $captainEtaFormatted ($captainDistanceKm km away)' : 'Searching Captain';
+    final msg = Uri.encodeComponent(
+      'Track My Live GoTurant Ride!\n'
+      'Ride ID: ${_activeRide?.rideCode ?? "-"}\n'
+      'Passenger: ${_profile?.fullName ?? ""} (${_profile?.phone ?? ""})\n'
+      'Captain: ${cap?.name ?? "Searching"} (${cap?.phone ?? ""})\n'
+      'Vehicle: ${cap?.vehicleModel ?? ""} (${cap?.vehicleNumber ?? ""})\n'
+      '$eta\n'
+      'Pickup: ${_activeRide?.pickupName ?? _pickupName}\n'
+      'Drop: ${_activeRide?.dropName ?? _dropName}\n'
+      'Google Maps: https://maps.google.com/?q=$lat,$lng\n'
+      'OSM Map: https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=16/$lat/$lng',
+    );
+    final emergencyPhone =
+        (_profile?.emergencyContactPhone ?? '').replaceAll(RegExp(r'\D'), '');
+    final url = emergencyPhone.isNotEmpty
+        ? Uri.parse('https://wa.me/91$emergencyPhone?text=$msg')
+        : Uri.parse('https://wa.me/?text=$msg');
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+
+  // --- Real UPI App Payment & Custom Wallet (Min ₹10 - Max ₹10,000) ---
+  Future<String?> payViaUpiApp({
+    required int amount,
+    required String note,
+  }) async {
+    if (amount < 10 || amount > 10000) {
+      return 'Amount must be between ₹10 and ₹10,000.';
+    }
+    if (_companyUpiId.isEmpty) {
+      return 'Company UPI ID is not configured in Admin Panel yet.';
+    }
+    final upiUri = Uri.parse(
+      'upi://pay?pa=$_companyUpiId&pn=GoTurant&am=$amount&cu=INR&tn=${Uri.encodeComponent(note)}',
+    );
+    final launched =
+        await launchUrl(upiUri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      return 'No UPI app (GPay/PhonePe/Paytm) found on this device.';
+    }
+    return null;
+  }
+
+  Future<String?> submitWalletTopupUtr({
+    required int amount,
+    required String utrNumber,
+  }) async {
+    if (_profile == null) return 'Please login first.';
+    if (amount < 10 || amount > 10000) {
+      return 'Enter valid amount between ₹10 and ₹10,000.';
+    }
+    final cleanUtr = utrNumber.trim().replaceAll(RegExp(r'\s+'), '');
+    if (cleanUtr.length < 8) {
+      return 'Enter valid 12-digit UPI UTR / Reference number.';
+    }
+    try {
+      await _db.from('wallet_topup_requests').insert({
+        'profile_id': _profile!.id,
+        'user_role': 'passenger',
+        'amount': amount,
+        'utr_number': cleanUtr,
+        'payment_gateway': 'upi_utr',
+        'status': 'pending',
+      });
+      await refreshHistoryAndWallet();
+      return null;
+    } catch (e) {
+      return 'UTR submit failed: $e';
+    }
+  }
+
+  Future<String?> submitSupportTicket({
+    String? topic,
+    String? description,
+    String? subject,
+    String? message,
+    String? rideCode,
+    String? sourceScreen,
+  }) async {
+    if (_profile == null) return 'Please login first.';
+    final cleanTopic = (topic ?? subject ?? 'General Support').trim();
+    final cleanDesc = (description ?? message ?? '').trim();
+    if (cleanDesc.isEmpty) return 'Please describe your issue.';
+    try {
+      await _db.from('support_tickets').insert({
+        'profile_id': _profile!.id,
+        'user_phone': _profile!.phone,
+        'user_role': 'passenger',
+        'topic': cleanTopic,
+        'description': cleanDesc,
+        if (rideCode != null && rideCode.isNotEmpty) 'ride_code': rideCode,
+        if (sourceScreen != null && sourceScreen.isNotEmpty)
+          'source_screen': sourceScreen,
+      });
+      await refreshHistoryAndWallet();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> refreshHistoryAndWallet() async {
+    if (_profile == null) return;
+    final prof = await _db
+        .from('profiles')
+        .select()
+        .eq('id', _profile!.id)
+        .maybeSingle();
+    if (prof != null) _profile = PassengerProfile.fromJson(prof);
+
+    final history = await _db
+        .from('rides')
+        .select()
+        .eq('passenger_id', _profile!.id)
+        .order('created_at', ascending: false)
+        .limit(40);
+    _rideHistory = List<Map<String, dynamic>>.from(history as List);
+
+    final txns = await _db
+        .from('wallet_transactions')
+        .select()
+        .eq('profile_id', _profile!.id)
+        .order('created_at', ascending: false)
+        .limit(30);
+    _walletTxns = List<Map<String, dynamic>>.from(txns as List);
+
+    try {
+      final topups = await _db
+          .from('wallet_topup_requests')
+          .select()
+          .eq('profile_id', _profile!.id)
+          .order('created_at', ascending: false)
+          .limit(15);
+      _topupRequests = List<Map<String, dynamic>>.from(topups as List);
+    } catch (_) {}
+
+    final tix = await _db
+        .from('support_tickets')
+        .select()
+        .eq('profile_id', _profile!.id)
+        .order('created_at', ascending: false)
+        .limit(20);
+    _supportTickets = List<Map<String, dynamic>>.from(tix as List);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _resendTimer?.cancel();
+    _pollTimer?.cancel();
+    _etaTickTimer?.cancel();
+    _confirmTimer?.cancel();
+    _searchTimer?.cancel();
+    _gpsSub?.cancel();
+    _confirmAlertPlayer.dispose();
+    super.dispose();
+  }
+}

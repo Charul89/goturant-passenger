@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="bikeShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#0F172A" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bikeWhiteBody" x1="40" y1="40" x2="200" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="bikeYellowPanel" x1="90" y1="68" x2="188" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#FFCA20"/>
+      <stop offset="100%" stop-color="#CA8A04"/>
+    </linearGradient>
+    <linearGradient id="bikeSeat" x1="104" y1="54" x2="188" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="50%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="bikeMetal" x1="60" y1="40" x2="170" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="55%" stop-color="#94A3B8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <radialGradient id="tireGrad" cx="42%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="60%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+    <radialGradient id="rimGrad" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="70%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </radialGradient>
+    <radialGradient id="headlampGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FEF9C3"/>
+      <stop offset="65%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Soft 3D ground shadows -->
+  <ellipse cx="64" cy="136" rx="34" ry="8" fill="url(#bikeShadow)"/>
+  <ellipse cx="176" cy="135" rx="34" ry="8" fill="url(#bikeShadow)"/>
+  <ellipse cx="122" cy="137" rx="58" ry="6" fill="#0F172A" fill-opacity="0.08"/>
+
+  <!-- Rear Wheel -->
+  <g>
+    <circle cx="176" cy="109" r="26" fill="url(#tireGrad)"/>
+    <circle cx="176" cy="109" r="15.5" fill="url(#rimGrad)"/>
+    <circle cx="176" cy="109" r="10.5" fill="#E2E8F0"/>
+    <circle cx="176" cy="109" r="6" fill="#1E293B"/>
+    <circle cx="176" cy="109" r="2.5" fill="#94A3B8"/>
+  </g>
+
+  <!-- Rear Shock & Swingarm & Sculpted Belly Engine Block -->
+  <path d="M126 108 L175 111 L177 104 L134 98 Z" fill="#334155"/>
+  <path d="M150 78 L168 106" stroke="#64748B" stroke-width="5" stroke-linecap="round"/>
+  <path d="M152 82 L166 103" stroke="#E2E8F0" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round"/>
+  <!-- Sculpted Rounded Engine & Belly Pan -->
+  <path d="M96 86 L138 86 L136 108 C134 114 126 116 114 116 C103 116 97 110 96 101 Z" fill="url(#bikeMetal)" stroke="#475569" stroke-width="1"/>
+  <circle cx="117" cy="102" r="7.5" fill="#475569"/>
+  <circle cx="117" cy="102" r="4.5" fill="#CBD5E1"/>
+
+  <!-- Exhaust Muffler -->
+  <path d="M132 108 L194 93 C198 92 201 96 199 100 L194 104 L134 116 Z" fill="#1E293B"/>
+  <path d="M190 95 L201 92 C203 93 203 97 200 99 L191 101 Z" fill="#E2E8F0"/>
+
+  <!-- Front Wheel -->
+  <g>
+    <circle cx="64" cy="109" r="27" fill="url(#tireGrad)"/>
+    <circle cx="64" cy="109" r="16" fill="url(#rimGrad)"/>
+    <circle cx="64" cy="109" r="11" fill="#F1F5F9"/>
+    <circle cx="64" cy="109" r="6" fill="#1E293B"/>
+    <circle cx="64" cy="109" r="2.5" fill="#CBD5E1"/>
+  </g>
+
+  <!-- Front Fender -->
+  <path d="M40 94 C44 80 62 74 79 81 C83 83 84 88 80 90 C68 85 52 87 43 96 Z" fill="url(#bikeWhiteBody)" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Front Telescopic Fork -->
+  <path d="M84 48 L64 109" stroke="#334155" stroke-width="7" stroke-linecap="round"/>
+  <path d="M84 48 L64 109" stroke="#CBD5E1" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Yellow Under-Frame & Side Fairing Accent -->
+  <path d="M100 72 L152 68 L178 86 L138 106 L102 98 C96 90 94 78 100 72 Z" fill="url(#bikeYellowPanel)"/>
+
+  <!-- Main White Fuel Tank & Side Body -->
+  <path d="M78 52 C88 45 106 46 118 56 C125 62 126 74 118 82 C104 89 88 84 80 74 C74 67 73 56 78 52 Z" fill="url(#bikeWhiteBody)" stroke="#CBD5E1" stroke-width="1"/>
+  <path d="M84 53 C92 49 104 50 112 56" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- White Rear Tail Cowl -->
+  <path d="M138 69 L196 58 C201 58 202 64 196 68 L156 85 L138 78 Z" fill="url(#bikeWhiteBody)" stroke="#CBD5E1" stroke-width="1"/>
+  <path d="M196 59 C200 60 201 64 197 67 L193 66 Z" fill="#EF4444"/>
+
+  <!-- Sculpted Black Saddle Seat -->
+  <path d="M114 60 C124 62 138 62 152 57 C164 53 177 52 184 56 C187 58 184 65 174 68 C158 73 134 75 117 70 C112 68 111 61 114 60 Z" fill="url(#bikeSeat)"/>
+  <path d="M126 62 C142 63 158 60 172 56" stroke="#475569" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Headlight Housing & Glowing Headlamp -->
+  <path d="M62 47 C68 42 82 42 88 48 L84 62 L66 60 C60 58 58 51 62 47 Z" fill="url(#bikeWhiteBody)" stroke="#CBD5E1" stroke-width="1"/>
+  <ellipse cx="62" cy="54" rx="5.5" ry="7" fill="url(#headlampGlow)" stroke="#F59E0B" stroke-width="1"/>
+  <path d="M68 43 C73 34 83 33 88 38 L84 46 L68 45 Z" fill="#1E293B"/>
+
+  <!-- Handlebars & Mirrors -->
+  <path d="M81 40 L94 34" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M91 35 L101 34" stroke="#0F172A" stroke-width="6" stroke-linecap="round"/>
+  <path d="M77 41 L68 38" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M88 34 L94 24" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="97" cy="23" rx="6" ry="3.5" fill="#1E293B"/>
+  <path d="M71 39 L64 29" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="62" cy="28" rx="5.5" ry="3.2" fill="#1E293B"/>
+</svg>

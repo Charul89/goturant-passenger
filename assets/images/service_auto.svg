@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="autoShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>
+      <stop offset="70%" stop-color="#0F172A" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="autoCanopy" x1="68" y1="22" x2="188" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="45%" stop-color="#FFCA20"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="autoGreen" x1="56" y1="68" x2="188" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="45%" stop-color="#16A34A"/>
+      <stop offset="100%" stop-color="#14532D"/>
+    </linearGradient>
+    <linearGradient id="autoGreenDark" x1="56" y1="74" x2="108" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16A34A"/>
+      <stop offset="100%" stop-color="#14532D"/>
+    </linearGradient>
+    <linearGradient id="autoGlass" x1="68" y1="36" x2="112" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="65%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+    <radialGradient id="autoTire" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Floor Drop Shadow -->
+  <ellipse cx="122" cy="136" rx="74" ry="10" fill="url(#autoShadow)"/>
+
+  <!-- Far Rear Wheel (tucked behind rear axle) -->
+  <ellipse cx="110" cy="117" rx="10" ry="13" fill="#0F172A"/>
+
+  <!-- Interior Cabin & Bench Seats -->
+  <path d="M98 70 L185 68 L185 113 L98 113 Z" fill="#1E293B"/>
+  <path d="M138 74 L175 74 C179 74 181 79 180 85 L178 96 L138 96 Z" fill="#334155"/>
+  <rect x="132" y="92" width="44" height="10" rx="4" fill="#475569"/>
+  <rect x="103" y="80" width="14" height="24" rx="4" fill="#334155"/>
+  <path d="M84 74 L98 71" stroke="#0F172A" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Rear Wheel (Right) -->
+  <g>
+    <circle cx="170" cy="120" r="18" fill="url(#autoTire)"/>
+    <circle cx="170" cy="120" r="9.5" fill="#F8FAFC"/>
+    <circle cx="170" cy="120" r="4.5" fill="#334155"/>
+  </g>
+
+  <!-- Clean Single Green Lower & Rear Side Body with Arch & Doorway -->
+  <path d="M98 70 L115 70 L120 102 C122 108 130 110 140 110 C145 110 149 109 152 106 C158 96 178 96 183 107 L183 67 L193 67 C196 81 196 102 193 113 C191 116 187 117 183 114 C175 100 160 100 153 117 L99 117 Z" fill="url(#autoGreen)"/>
+
+  <!-- Front Wheel & Green Front Mudguard -->
+  <g>
+    <circle cx="68" cy="121" r="18" fill="url(#autoTire)"/>
+    <circle cx="68" cy="121" r="9.5" fill="#FACC15"/>
+    <circle cx="68" cy="121" r="5" fill="#1E293B"/>
+  </g>
+  <path d="M47 114 C49 99 67 93 83 102 C87 105 88 111 84 114 C75 106 58 106 49 116 Z" fill="url(#autoGreen)" stroke="#14532D" stroke-width="1"/>
+
+  <!-- Classic Curved Green Auto Nose & Apron -->
+  <path d="M54 70 C54 66 64 64 82 65 C98 66 108 70 108 76 L106 116 C97 117 88 116 83 111 C77 98 62 96 54 105 L53 86 Z" fill="url(#autoGreenDark)"/>
+  <path d="M53 71 C55 68 78 67 86 71 L86 105 L53 101 Z" fill="url(#autoGreen)"/>
+  <rect x="52" y="96" width="38" height="7" rx="3.5" fill="#1E293B"/>
+
+  <!-- Round Headlight & Side Amber Indicators -->
+  <circle cx="65" cy="83" r="8.5" fill="#1E293B"/>
+  <circle cx="65" cy="83" r="6.5" fill="#FEF08A"/>
+  <circle cx="63" cy="81" r="2.2" fill="#FFFFFF"/>
+  <rect x="52" y="79" width="4.5" height="7" rx="2" fill="#F59E0B"/>
+  <rect x="82" y="79" width="5" height="7" rx="2" fill="#F59E0B"/>
+
+  <!-- Windshield Frame & Curved Glass -->
+  <path d="M62 34 C72 30 98 31 111 38 L107 69 C92 67 66 66 56 68 Z" fill="#1E293B"/>
+  <path d="M65 38 C74 35 96 36 106 41 L103 66 C90 64 68 63 60 65 Z" fill="url(#autoGlass)"/>
+  <path d="M74 39 L84 39 L72 63 L64 63 Z" fill="#FFFFFF" fill-opacity="0.48"/>
+  <path d="M82 65 L75 47" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Signature Golden-Yellow Auto Canopy Roof -->
+  <path d="M61 36 C65 22 92 20 128 21 C162 22 184 28 190 42 L194 68 L183 68 L183 44 C162 40 126 39 109 39 C92 34 72 34 61 36 Z" fill="url(#autoCanopy)"/>
+  <path d="M74 26 C106 23 148 24 176 30" stroke="#FEF9C3" stroke-width="3" stroke-linecap="round"/>
+  <path d="M111 39 L106 70" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M148 39 L146 69" stroke="#1E293B" stroke-width="2.8" stroke-linecap="round"/>
+
+  <!-- Wing Mirror -->
+  <path d="M59 56 L50 53" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/>
+  <rect x="46" y="47" width="6" height="9" rx="2.5" fill="#0F172A"/>
+</svg>

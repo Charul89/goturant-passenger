@@ -1,0 +1,139 @@
+name: Build GoTurant Passenger APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build_android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+      - name: Configure Android & iOS project & manifests
+        run: |
+          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
+          mkdir -p /tmp/custom_res_xml /tmp/custom_kotlin
+          cp -r android/app/src/main/res/xml/* /tmp/custom_res_xml/ 2>/dev/null || true
+          cp -r android/app/src/main/kotlin/* /tmp/custom_kotlin/ 2>/dev/null || true
+          cp ios/Runner/Info.plist /tmp/Info.plist.bak
+          rm -rf android ios
+          flutter create --org in.goturant --project-name goturant_passenger --platforms=android,ios .
+          cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/res/xml android/app/src/main/kotlin
+          cp -r /tmp/custom_res_xml/* android/app/src/main/res/xml/ 2>/dev/null || true
+          cp -r /tmp/custom_kotlin/* android/app/src/main/kotlin/ 2>/dev/null || true
+          cp /tmp/Info.plist.bak ios/Runner/Info.plist
+          python3 - <<'PY'
+          import os
+          for f in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              if os.path.exists(f):
+                  s = open(f).read()
+                  s = s.replace("`in`.goturant.goturant_passenger", "in.goturant.goturant_passenger")
+                  s = s.replace("flutter.minSdkVersion", "21")
+                  open(f, "w").write(s)
+          PY
+      - name: Configure consistent release keystore (no-uninstall updates)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_* secrets missing! Refusing debug-signed build."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          import os, re
+          patched = False
+          for fname in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              if not os.path.exists(fname):
+                  continue
+              txt = open(fname).read()
+              if fname.endswith(".kts"):
+                  header = 'val keystoreProps = java.util.Properties()\nval keystoreFile = rootProject.file("key.properties")\nif (keystoreFile.exists()) keystoreProps.load(java.io.FileInputStream(keystoreFile))\n\n'
+                  assert "android {" in txt, "Missing android block in build.gradle.kts"
+                  txt = txt.replace("android {", header + "android {", 1)
+                  signing = '''    signingConfigs {
+                  create("release") {
+                      if (keystoreFile.exists()) {
+                          keyAlias = keystoreProps.getProperty("keyAlias")
+                          keyPassword = keystoreProps.getProperty("keyPassword")
+                          storeFile = file(keystoreProps.getProperty("storeFile"))
+                          storePassword = keystoreProps.getProperty("storePassword")
+                      }
+                  }
+              }
+              buildTypes {'''
+                  assert "buildTypes {" in txt, "Missing buildTypes in build.gradle.kts"
+                  txt = txt.replace("buildTypes {", signing, 1)
+                  txt, n = re.subn(
+                      r'signingConfig\s*=?\s*signingConfigs\.(?:getByName\(["\']debug["\']\)|debug)',
+                      'signingConfig = signingConfigs.getByName("release")',
+                      txt,
+                  )
+                  assert n >= 1, "Failed to replace debug signingConfig in build.gradle.kts"
+              else:
+                  header = 'def keystoreProperties = new java.util.Properties()\ndef keystorePropertiesFile = rootProject.file("key.properties")\nif (keystorePropertiesFile.exists()) { keystoreProperties.load(new java.io.FileInputStream(keystorePropertiesFile)) }\n\n'
+                  assert "android {" in txt, "Missing android block in build.gradle"
+                  txt = txt.replace("android {", header + "android {", 1)
+                  signing = '''    signingConfigs {
+                  release {
+                      if (keystorePropertiesFile.exists()) {
+                          keyAlias keystoreProperties['keyAlias']
+                          keyPassword keystoreProperties['keyPassword']
+                          storeFile file(keystoreProperties['storeFile'])
+                          storePassword keystoreProperties['storePassword']
+                      }
+                  }
+              }
+              buildTypes {'''
+                  assert "buildTypes {" in txt, "Missing buildTypes in build.gradle"
+                  txt = txt.replace("buildTypes {", signing, 1)
+                  txt, n = re.subn(
+                      r'signingConfig\s*=?\s*signingConfigs\.(?:getByName\(["\']debug["\']\)|debug)',
+                      'signingConfig signingConfigs.release',
+                      txt,
+                  )
+                  assert n >= 1, "Failed to replace debug signingConfig in build.gradle"
+              open(fname, "w").write(txt)
+              patched = True
+              print("Patched signingConfig cleanly in", fname)
+          assert patched, "No Gradle file found to patch"
+          PY
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons
+      - run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+      - name: Verify APK Release Signing SHA-256
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          JKS_SHA=$(keytool -list -v -keystore android/app/upload-keystore.jks -storepass "$KEYSTORE_PASS" -alias "$KEY_ALIAS" | grep -oE 'SHA256: [A-F0-9:]+' | head -n 1)
+          APK_SHA=$(keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk | grep -oE 'SHA256: [A-F0-9:]+' | head -n 1)
+          echo "Keystore $JKS_SHA"
+          echo "BuiltAPK $APK_SHA"
+          if [ -z "$JKS_SHA" ] || [ "$JKS_SHA" != "$APK_SHA" ]; then
+            echo "ERROR: APK certificate does not match release keystore!"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goturant-passenger-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="cabShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.30"/>
+      <stop offset="68%" stop-color="#0F172A" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cabWhite" x1="35" y1="60" x2="180" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="58%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="cabYellowRear" x1="158" y1="64" x2="210" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#FFCA20"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="cabGlass" x1="68" y1="42" x2="180" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="55%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <radialGradient id="cabTire" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Floor Drop Shadow -->
+  <ellipse cx="122" cy="133" rx="88" ry="11" fill="url(#cabShadow)"/>
+
+  <!-- Subtle Far-Side Front Tire peeking beneath bumper for 3/4 depth -->
+  <ellipse cx="64" cy="115" rx="13" ry="11" fill="#0F172A"/>
+
+  <!-- Cute Yellow Cab Top Sign -->
+  <rect x="116" y="34" width="22" height="9" rx="4" fill="#FFCA20" stroke="#0F172A" stroke-width="1.2"/>
+
+  <!-- Glossy Black Hatchback Roof & Pillars -->
+  <path d="M62 70 C74 52 94 40 120 40 L164 41 C182 42 194 56 202 72 Z" fill="#0F172A"/>
+
+  <!-- Front Windshield + Side Greenhouse Glass -->
+  <path d="M65 69 C76 54 92 45 108 45 L108 71 Z" fill="url(#cabGlass)"/>
+  <path d="M114 45 L154 45 L156 71 L114 71 Z" fill="url(#cabGlass)"/>
+  <path d="M160 46 C174 47 186 56 192 69 L161 70 Z" fill="url(#cabGlass)"/>
+  <path d="M77 50 L87 50 L76 69 L68 69 Z" fill="#FFFFFF" fill-opacity="0.22"/>
+  <path d="M126 47 L136 47 L125 69 L117 69 Z" fill="#FFFFFF" fill-opacity="0.18"/>
+
+  <!-- Main White Lower Car Body -->
+  <path d="M35 95 C35 80 46 71 64 69 L162 69 L164 116 L136 117 C135 97 104 97 103 117 L44 115 C36 113 35 106 35 95 Z" fill="url(#cabWhite)" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Iconic Golden-Yellow Rear Quarter Panel & Bumper Accent -->
+  <path d="M161 69 L202 70 C208 73 211 82 211 95 C211 106 207 112 199 113 L197 113 C196 95 167 95 166 114 L161 115 Z" fill="url(#cabYellowRear)"/>
+
+  <!-- Dark Wheel Wells Framing Tires -->
+  <path d="M101 116 C102 94 138 94 139 116 Z" fill="#0F172A"/>
+  <path d="M164 114 C165 94 200 94 201 114 Z" fill="#0F172A"/>
+
+  <!-- Hood & Body Character Crease -->
+  <path d="M44 82 C60 80 84 80 99 84" stroke="#E2E8F0" stroke-width="2" stroke-linecap="round"/>
+  <path d="M116 88 L188 86" stroke="#CBD5E1" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Door Handles & Wing Mirror -->
+  <rect x="138" y="80" width="11" height="3.5" rx="1.5" fill="#94A3B8"/>
+  <rect x="174" y="79" width="10" height="3.5" rx="1.5" fill="#92400E" fill-opacity="0.45"/>
+  <ellipse cx="110" cy="69" rx="6" ry="4" fill="#1E293B"/>
+
+  <!-- 3/4 Sculpted Front Grille & Corner Headlights -->
+  <path d="M41 96 L72 97 L69 107 L44 106 Z" fill="#1E293B"/>
+  <!-- Left Outer Headlight -->
+  <path d="M36 84 C39 79 46 78 51 82 C51 86 43 88 37 88 Z" fill="#FEF9C3" stroke="#E2E8F0" stroke-width="1"/>
+  <circle cx="42" cy="84" r="2.5" fill="#F59E0B"/>
+  <!-- Right Inner 3/4 Headlight -->
+  <path d="M71 84 C74 79 84 78 90 81 C90 86 80 88 72 87 Z" fill="#FEF9C3" stroke="#E2E8F0" stroke-width="1"/>
+  <circle cx="80" cy="83" r="2.5" fill="#F59E0B"/>
+
+  <!-- Rear Taillight Accent -->
+  <path d="M204 75 C208 77 210 82 209 86 L201 86 L201 76 Z" fill="#EF4444"/>
+
+  <!-- Front Wheel (Center-Left) -->
+  <g>
+    <circle cx="120" cy="114" r="18" fill="url(#cabTire)"/>
+    <circle cx="120" cy="114" r="11" fill="#F8FAFC"/>
+    <circle cx="120" cy="114" r="5.5" fill="#334155"/>
+    <circle cx="120" cy="114" r="2.2" fill="#CBD5E1"/>
+  </g>
+
+  <!-- Rear Wheel (Right) -->
+  <g>
+    <circle cx="182" cy="112" r="16.5" fill="url(#cabTire)"/>
+    <circle cx="182" cy="112" r="10" fill="#F8FAFC"/>
+    <circle cx="182" cy="112" r="5" fill="#334155"/>
+    <circle cx="182" cy="112" r="2" fill="#CBD5E1"/>
+  </g>
+</svg>
