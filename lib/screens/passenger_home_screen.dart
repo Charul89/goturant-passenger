@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/localization/app_strings.dart';
 import '../core/theme/app_theme.dart';
 import '../models/passenger_models.dart';
+import '../services/native_bridge_service.dart';
 import '../services/osm_service.dart';
 import '../state/passenger_controller.dart';
 import '../widgets/vehicle_art.dart';
@@ -18,6 +19,7 @@ class PassengerHomeScreen extends StatefulWidget {
 }
 
 class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
+  static bool _overlayPromptedThisSession = false;
   final MapController _mapController = MapController();
   final _promoCtrl = TextEditingController();
   final _landmarkCtrl = TextEditingController();
@@ -31,6 +33,48 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   bool _verifyingPay = false;
   int _ratingStars = 5;
   final _reviewCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkOverlayPermission());
+  }
+
+  Future<void> _checkOverlayPermission() async {
+    if (_overlayPromptedThisSession || !mounted) return;
+    final hasOverlay = await NativeBridgeService.hasOverlayPermission();
+    if (!hasOverlay && mounted) {
+      _overlayPromptedThisSession = true;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.notifications_active, color: AppTheme.primaryYellowDark),
+              SizedBox(width: 8),
+              Expanded(child: Text('Enable Top Call-Style Ride Alerts')),
+            ],
+          ),
+          content: const Text(
+            'Allow "Display over other apps" so incoming ride confirmations and Captain arrival alerts pop up on top even when GoTurant is in the background.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Later'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                NativeBridgeService.requestOverlayPermission();
+              },
+              child: const Text('Enable Now'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -898,8 +942,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               Expanded(
                 child: _PopularPlaceCard(
                   title: 'Bus Stand',
-                  artWidget: const BusArt3D(width: 72, height: 48),
-                  color: AppTheme.accentBlue,
+                  icon: Icons.directions_bus_rounded,
+                  color: const Color(0xFF1E3A8A),
                   onTap: () =>
                       _openSearch(isPickup: false, initialQuery: 'Bus Stand'),
                 ),
@@ -908,8 +952,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               Expanded(
                 child: _PopularPlaceCard(
                   title: 'Railway Station',
-                  artWidget: const TrainArt3D(width: 76, height: 48),
-                  color: AppTheme.primaryYellowDark,
+                  icon: Icons.train_rounded,
+                  color: const Color(0xFFEAB308),
                   onTap: () => _openSearch(
                       isPickup: false, initialQuery: 'Railway Station'),
                 ),
@@ -1963,7 +2007,16 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               ),
             ],
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: ctrl.dismissCompletedPaymentPanel,
+              icon: const Icon(Icons.home_outlined, size: 18),
+              label: const Text('Done / Back to Home'),
+            ),
+          ),
+          const Divider(height: 16),
           const Text(
             'Rate Your Captain',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),

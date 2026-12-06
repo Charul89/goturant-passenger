@@ -34,7 +34,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog> {
   Future<void> _startDownloadAndInstall() async {
     final url = widget.downloadUrl.trim();
     if (url.isEmpty) {
-      setState(() => _error = 'APK download URL not set in Owner Vault.');
+      setState(() => _error = 'App update is temporarily unavailable. Please try again shortly.');
       return;
     }
     if (!url.toLowerCase().contains('.apk')) {
@@ -106,7 +106,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog> {
       if (mounted) {
         setState(() {
           _downloading = false;
-          _error = 'Download failed: $e';
+          _error = 'Download failed. Please check your internet connection and try again.';
         });
       }
     }
@@ -135,7 +135,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog> {
           Text(
             widget.releaseNotes.trim().isNotEmpty
                 ? widget.releaseNotes
-                : '${widget.appTitle} ka naya update aa gaya hai. Bina data khoye yahin app ke andar update karein.',
+                : '${widget.appTitle} has a new update ready. Update right inside the app without losing any data.',
             style: const TextStyle(fontSize: 13),
           ),
           if (_downloading || _percent > 0) ...[

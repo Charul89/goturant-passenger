@@ -17,6 +17,40 @@ import '../services/osm_service.dart';
 import '../services/permission_service.dart';
 
 class PassengerController extends ChangeNotifier {
+  static String friendlyErrorMessage(
+    Object error, {
+    String fallback = 'Something went wrong. Please try again.',
+  }) {
+    final raw = error.toString().trim();
+    if (raw.isEmpty) return fallback;
+    final lower = raw.toLowerCase();
+    if (lower.contains('socketexception') ||
+        lower.contains('clientexception') ||
+        lower.contains('connection reset') ||
+        lower.contains('timed out') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('errno')) {
+      return 'Network connection interrupted. Please check your internet and try again.';
+    }
+    if (lower.contains('cashfree') ||
+        lower.contains('razorpay') ||
+        lower.contains('owner vault') ||
+        lower.contains('owner panel') ||
+        lower.contains('kyc') ||
+        lower.contains('link_creation') ||
+        lower.contains('functionexception') ||
+        lower.contains('gateway')) {
+      return 'Online payment is temporarily unavailable. Please try again later or pay via cash.';
+    }
+    if (lower.contains('exception') ||
+        lower.contains('uri=') ||
+        lower.contains('port =') ||
+        lower.contains('http')) {
+      return fallback;
+    }
+    return raw;
+  }
+
   final Random _random = Random();
   Timer? _resendTimer;
   Timer? _pollTimer;
@@ -408,7 +442,7 @@ class PassengerController extends ChangeNotifier {
         body: {'phone': formatted, 'channel': channel},
       );
       if (res.status != 200) {
-        return 'Failed to send OTP (${res.status}): ${res.data}';
+        return 'Unable to send OTP right now. Please try again.';
       }
       _pendingPhone = formatted;
       _otpChannel = channel;
@@ -416,7 +450,10 @@ class PassengerController extends ChangeNotifier {
       notifyListeners();
       return null;
     } catch (e) {
-      return 'OTP send failed: $e';
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Unable to send OTP right now. Please try again.',
+      );
     }
   }
 
@@ -453,7 +490,10 @@ class PassengerController extends ChangeNotifier {
       await prefs.setString('passenger_phone', _pendingPhone);
       return null;
     } catch (e) {
-      return 'OTP verification failed: $e';
+      return friendlyErrorMessage(
+        e,
+        fallback: 'OTP verification failed. Please check the code and try again.',
+      );
     }
   }
 
@@ -1091,10 +1131,14 @@ class PassengerController extends ChangeNotifier {
       _pickupLandmark = '';
       _bookingType = 'ride';
       _startSearchTimeout();
+      await _syncBackgroundMonitor();
       await refreshActiveRide();
       return null;
     } catch (e) {
-      return 'Booking failed: $e';
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Could not book your ride right now. Please try again.',
+      );
     }
   }
 
@@ -1312,13 +1356,15 @@ class PassengerController extends ChangeNotifier {
       _captainDistanceKm = 0.0;
       _captainEtaSeconds = 0;
       _etaTickTimer?.cancel();
-      // Check if latest completed ride still awaits payment confirmation
+      // Check if latest completed online ride still awaits payment confirmation
       final latestDone = await _db
           .from('rides')
           .select('*, captains:captain_id(*, profiles:profile_id(full_name, phone))')
           .eq('passenger_id', _profile!.id)
           .eq('status', 'completed')
           .eq('payment_status', 'pending')
+          .neq('payment_method', 'cash')
+          .eq('accounting_settled', false)
           .order('created_at', ascending: false)
           .limit(1);
       if ((latestDone as List).isNotEmpty) {
@@ -1391,10 +1437,22 @@ class PassengerController extends ChangeNotifier {
         }
         return null;
       }
-      return (map?['error'] ?? 'Online gateway not active yet (KYC Pending).').toString();
+      return friendlyErrorMessage(
+        map?['error'] ?? '',
+        fallback:
+            'Online payment is temporarily unavailable. Please try again later or pay via cash.',
+      );
     } catch (e) {
-      return 'Payment initiation failed: $e';
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Unable to start online payment right now. Please try again.',
+      );
     }
+  }
+
+  void dismissCompletedPaymentPanel() {
+    _pendingPaymentCompletedRide = null;
+    notifyListeners();
   }
 
   Future<bool> verifyPaymentOrder({String? orderRef, String? rideId}) async {
@@ -1531,7 +1589,10 @@ class PassengerController extends ChangeNotifier {
       await refreshHistoryAndWallet();
       return null;
     } catch (e) {
-      return 'UTR submit failed: $e';
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Could not submit payment reference. Please try again.',
+      );
     }
   }
 

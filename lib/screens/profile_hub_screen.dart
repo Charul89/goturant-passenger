@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/theme/app_theme.dart';
+import '../services/native_bridge_service.dart';
 import '../services/permission_service.dart';
 import '../state/passenger_controller.dart';
 import '../widgets/help_pill_button.dart';
@@ -515,6 +516,15 @@ class _SettingsScreenState extends State<_SettingsScreen> {
                   fontWeight: FontWeight.w800,
                   color: AppTheme.mutedText)),
           const SizedBox(height: 6),
+          ListTile(
+            leading: const Icon(Icons.notifications_active_outlined),
+            title: const Text('Top Call-Style Ride Alerts'),
+            subtitle: const Text(
+              'Allow display over other apps for instant background ride alerts',
+            ),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => NativeBridgeService.requestOverlayPermission(),
+          ),
           ListTile(
             leading: const Icon(Icons.info_outline),
             title: const Text('About GoTurant'),

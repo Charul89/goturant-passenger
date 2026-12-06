@@ -175,6 +175,8 @@ class GoTurantAlertService : Service() {
                         subText = summary
                     )
                 }
+            } else if (rArr != null && rArr.length() == 0) {
+                prefs.edit().remove("last_alert_key").apply()
             }
         } else if (role == "captain" && entityId.isNotEmpty()) {
             val veh = prefs.getString("vehicle_category", "e_rickshaw") ?: "e_rickshaw"
@@ -354,8 +356,17 @@ class GoTurantAlertService : Service() {
             btnRow.addView(rejectBtn, lp)
             btnRow.addView(acceptBtn, lp2)
         } else {
+            val dismissBtn = Button(this).apply {
+                text = "Dismiss"
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#3F3F46"))
+                    cornerRadius = 99f * dp
+                }
+                setOnClickListener { stopAlertAudioAndBanner() }
+            }
             val openBtn = Button(this).apply {
-                text = "Open GoTurant"
+                text = "Open Ride"
                 setTextColor(Color.BLACK)
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#FFCA20"))
@@ -369,7 +380,14 @@ class GoTurantAlertService : Service() {
                     startActivity(i)
                 }
             }
-            btnRow.addView(openBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (38 * dp).toInt()))
+            val lp1 = LinearLayout.LayoutParams(0, (38 * dp).toInt(), 1f).apply {
+                marginEnd = (6 * dp).toInt()
+            }
+            val lp2 = LinearLayout.LayoutParams(0, (38 * dp).toInt(), 1.3f).apply {
+                marginStart = (6 * dp).toInt()
+            }
+            btnRow.addView(dismissBtn, lp1)
+            btnRow.addView(openBtn, lp2)
         }
         card.addView(btnRow)
 
@@ -395,9 +413,13 @@ class GoTurantAlertService : Service() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
 
-        wm.addView(wrapper, params)
-        overlayView = wrapper
-        handler.postDelayed({ removeFloatingBanner() }, 23000L)
+        try {
+            wm.addView(wrapper, params)
+            overlayView = wrapper
+            handler.postDelayed({ removeFloatingBanner() }, 23000L)
+        } catch (_: Exception) {
+            overlayView = null
+        }
     }
 
     private fun handleAcceptAction(rideId: String) {

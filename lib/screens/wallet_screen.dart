@@ -179,7 +179,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 if (ctrl.activePaymentGateway == 'manual') ...[
                   const SizedBox(height: 10),
                   const Text(
-                    'Instant Online Gateway (Cashfree / Razorpay) activates automatically once Owner Panel keys are live. Cash rides remain active anytime.',
+                    'Pay securely via UPI, Cards, or NetBanking to add money anytime, or pay Captains directly in cash.',
                     style: TextStyle(color: Colors.amberAccent, fontSize: 11),
                   ),
                 ],
