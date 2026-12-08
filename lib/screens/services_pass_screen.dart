@@ -85,6 +85,7 @@ class ServicesPassScreen extends StatelessWidget {
           title: 'Parcel Delivery (Bike • Auto • E-Rickshaw)',
           subtitle: 'Send small (5 kg), medium (25 kg) & large boxes (50 kg) with live GPS tracking',
           category: VehicleCategory.bike,
+          artOverride: const ParcelBoxArt3D(width: 88, height: 60),
           badge: 'NEW',
           onTap: () {
             ctrl.setBookingType('parcel');
@@ -173,6 +174,7 @@ class _ServiceTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final VehicleCategory category;
+  final Widget? artOverride;
   final String? badge;
   final VoidCallback onTap;
 
@@ -180,6 +182,7 @@ class _ServiceTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.category,
+    this.artOverride,
     this.badge,
     required this.onTap,
   });
@@ -254,7 +257,7 @@ class _ServiceTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            VehicleArt3D(category: category, width: 88, height: 60),
+            artOverride ?? VehicleArt3D(category: category, width: 88, height: 60),
           ],
         ),
       ),

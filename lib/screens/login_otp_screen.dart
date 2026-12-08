@@ -289,23 +289,19 @@ class _LoginOtpScreenState extends State<LoginOtpScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.ecoGreen,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed:
-                              _loading ? null : () => _send('whatsapp'),
-                          icon: const Icon(Icons.chat),
-                          label: Text(AppStrings.get(lang, 'getOtpWhatsapp')),
+                          onPressed: _loading ? null : () => _send('sms'),
+                          icon: const Icon(Icons.sms_outlined),
+                          label: Text(_loading
+                              ? 'Sending SMS OTP...'
+                              : AppStrings.get(lang, 'getOtpSms')),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: _loading ? null : () => _send('sms'),
-                          icon: const Icon(Icons.sms),
-                          label: Text(AppStrings.get(lang, 'getOtpSms')),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'We will send a 6-digit verification code via SMS to your mobile number.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.mutedText,
                         ),
                       ),
                     ] else ...[
@@ -369,14 +365,8 @@ class _LoginOtpScreenState extends State<LoginOtpScreen> {
                             TextButton(
                               onPressed: _loading
                                   ? null
-                                  : () => _send(ctrl.otpChannel == 'whatsapp'
-                                      ? 'sms'
-                                      : 'whatsapp'),
-                              child: Text(
-                                ctrl.otpChannel == 'whatsapp'
-                                    ? 'Try via SMS'
-                                    : 'Try on WhatsApp',
-                              ),
+                                  : () => _send('sms'),
+                              child: const Text('Send Again via SMS'),
                             ),
                         ],
                       ),

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="parcelShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#0F172A" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="boxTop" x1="56" y1="24" x2="184" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7BA82"/>
+      <stop offset="100%" stop-color="#C89353"/>
+    </linearGradient>
+    <linearGradient id="boxLeft" x1="48" y1="48" x2="122" y2="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D29F63"/>
+      <stop offset="100%" stop-color="#AD783B"/>
+    </linearGradient>
+    <linearGradient id="boxRight" x1="120" y1="48" x2="192" y2="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B78246"/>
+      <stop offset="100%" stop-color="#8C5B26"/>
+    </linearGradient>
+    <linearGradient id="yellowStripe" x1="120" y1="74" x2="192" y2="136" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFCA20"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft 3D Ground Shadow -->
+  <ellipse cx="120" cy="140" rx="68" ry="12" fill="url(#parcelShadow)"/>
+
+  <!-- Top Face -->
+  <polygon points="120,24 188,52 120,80 52,52" fill="url(#boxTop)"/>
+
+  <!-- Left Front Face -->
+  <polygon points="52,52 120,80 120,136 52,108" fill="url(#boxLeft)"/>
+
+  <!-- Right Side Face -->
+  <polygon points="188,52 120,80 120,136 188,108" fill="url(#boxRight)"/>
+
+  <!-- Rapido/GoTurant Yellow Diagonal Stripes on Side & Corner -->
+  <polygon points="188,80 144,126 156,121 188,89" fill="url(#yellowStripe)"/>
+  <polygon points="188,95 160,120 173,114 188,101" fill="#FDE047"/>
+  <polygon points="94,125 120,136 120,124 102,117" fill="#F59E0B"/>
+  <polygon points="72,116 86,122 96,114 82,108" fill="#FFCA20"/>
+
+  <!-- Top & Front Charcoal Sealing Tape -->
+  <polygon points="111,28 129,28 129,77 111,77" fill="#1E293B" opacity="0.90"/>
+  <polygon points="111,77 120,80 120,104 111,100" fill="#0F172A"/>
+
+  <!-- White Address Label with Subtle Lines on Left Face -->
+  <polygon points="62,68 96,82 96,98 62,84" fill="#F8FAFC" opacity="0.92"/>
+  <polygon points="66,73 88,82 88,85 66,76" fill="#64748B"/>
+  <polygon points="66,79 82,86 82,88 66,81" fill="#94A3B8"/>
+
+  <!-- Crisp Edge Highlights -->
+  <polyline points="52,52 120,80 188,52" stroke="#FDE6C4" stroke-width="1.5" opacity="0.65" fill="none"/>
+  <line x1="120" y1="80" x2="120" y2="136" stroke="#784C1C" stroke-width="1.2" opacity="0.45"/>
+</svg>

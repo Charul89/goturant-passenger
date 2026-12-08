@@ -21,6 +21,22 @@ class PassengerController extends ChangeNotifier {
     Object error, {
     String fallback = 'Something went wrong. Please try again.',
   }) {
+    if (error is FunctionException) {
+      final details = error.details;
+      if (details is Map && details['error'] != null) {
+        final msg = details['error'].toString().trim();
+        final lowerMsg = msg.toLowerCase();
+        if (msg.isNotEmpty &&
+            !lowerMsg.contains('cashfree') &&
+            !lowerMsg.contains('razorpay') &&
+            !lowerMsg.contains('owner vault') &&
+            !lowerMsg.contains('owner panel') &&
+            !lowerMsg.contains('kyc')) {
+          return msg;
+        }
+      }
+      return fallback;
+    }
     final raw = error.toString().trim();
     if (raw.isEmpty) return fallback;
     final lower = raw.toLowerCase();
@@ -38,7 +54,6 @@ class PassengerController extends ChangeNotifier {
         lower.contains('owner panel') ||
         lower.contains('kyc') ||
         lower.contains('link_creation') ||
-        lower.contains('functionexception') ||
         lower.contains('gateway')) {
       return 'Online payment is temporarily unavailable. Please try again later or pay via cash.';
     }
@@ -77,7 +92,7 @@ class PassengerController extends ChangeNotifier {
   bool _isDark = false;
   PassengerProfile? _profile;
   String _pendingPhone = '';
-  String _otpChannel = 'whatsapp';
+  String _otpChannel = 'sms';
   int _resendSeconds = 0;
 
   LatLng _pickupLatLng = const LatLng(26.4650, 79.5150);
@@ -262,8 +277,13 @@ class PassengerController extends ChangeNotifier {
   PricingRule? pricingRuleFor(VehicleCategory cat) => _pricing[cat];
   bool get isServiceAvailableNearby {
     if (_freeCaptains.isEmpty) return false;
-    return _freeCaptains.any((c) =>
-        OsmService.haversineKm(_pickupLatLng, c.location) <= 25.0);
+    final cats = isParcelMode
+        ? VehicleCategory.values
+            .where((c) => c != VehicleCategory.cab)
+            .toList()
+        : VehicleCategory.values;
+    return cats.any(
+        (cat) => isVehicleDistanceAllowed(cat) && freeCaptainsFor(cat).isNotEmpty);
   }
   String get captainEtaFormatted {
     final s = _captainEtaSeconds < 0 ? 0 : _captainEtaSeconds;
@@ -441,8 +461,12 @@ class PassengerController extends ChangeNotifier {
         'send-otp',
         body: {'phone': formatted, 'channel': channel},
       );
-      if (res.status != 200) {
-        return 'Unable to send OTP right now. Please try again.';
+      final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
+      if (res.status != 200 || map?['ok'] == false) {
+        return friendlyErrorMessage(
+          map?['error'] ?? '',
+          fallback: 'Unable to send OTP right now. Please try again.',
+        );
       }
       _pendingPhone = formatted;
       _otpChannel = channel;
@@ -1622,8 +1646,26 @@ class PassengerController extends ChangeNotifier {
       await refreshHistoryAndWallet();
       return null;
     } catch (e) {
-      return e.toString();
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Could not submit your request. Please try again.',
+      );
     }
+  }
+
+  Future<String?> submitFeedback({
+    required int stars,
+    required String category,
+    required String comment,
+  }) async {
+    if (_profile == null) return 'Please login first.';
+    final clean = comment.trim();
+    if (clean.isEmpty) return 'Please enter your feedback first.';
+    return submitSupportTicket(
+      topic: 'Customer Feedback ($stars/5 ★) • $category',
+      description: clean,
+      sourceScreen: 'passenger_app_feedback',
+    );
   }
 
   Future<void> refreshHistoryAndWallet() async {

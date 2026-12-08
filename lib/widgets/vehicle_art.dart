@@ -111,6 +111,28 @@ class VehicleArt3D extends StatelessWidget {
   }
 }
 
+/// 3D Cardboard Parcel Box art matching GoTurant Web & Rapido Parcel card.
+class ParcelBoxArt3D extends StatelessWidget {
+  final double width;
+  final double height;
+
+  const ParcelBoxArt3D({
+    super.key,
+    this.width = 88,
+    this.height = 60,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SvgPicture.asset(
+      'assets/images/service_parcel.svg',
+      width: width,
+      height: height,
+      fit: BoxFit.contain,
+    );
+  }
+}
+
 /// Crisp 3D-shaded Bus & Train illustrations for Popular Places cards.
 class BusArt3D extends StatelessWidget {
   final double width;

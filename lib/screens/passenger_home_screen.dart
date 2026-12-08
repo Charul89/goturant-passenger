@@ -33,11 +33,58 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   bool _verifyingPay = false;
   int _ratingStars = 5;
   final _reviewCtrl = TextEditingController();
+  String _lastUnavailablePromptKey = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkOverlayPermission());
+  }
+
+  void _showServiceUnavailableDialog() {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFFEA580C),
+              size: 46,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Service unavailable',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Fare could not be calculated as no services are found for this route or location.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: AppTheme.mutedText, height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: 150,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryYellow,
+                  foregroundColor: AppTheme.charcoal,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Got it!', style: TextStyle(fontWeight: FontWeight.w900)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _checkOverlayPermission() async {
@@ -1090,9 +1137,22 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   Widget _buildBookingPanel(PassengerController ctrl, AppLanguage lang) {
     final freeMatching = ctrl.freeCaptainsFor(ctrl.selectedCategory);
     final fare = ctrl.estimateFareFor(ctrl.selectedCategory);
+    final hasRoute = ctrl.dropLatLng != null;
+    final serviceAvail = ctrl.isServiceAvailableNearby;
     final visibleVehicles = VehicleCategory.values
         .where((c) => !(ctrl.isParcelMode && c == VehicleCategory.cab))
         .toList();
+
+    if (hasRoute && !serviceAvail) {
+      final promptKey =
+          '${ctrl.pickupLatLng.latitude.toStringAsFixed(4)}:${ctrl.dropLatLng!.latitude.toStringAsFixed(4)}:${ctrl.isParcelMode}';
+      if (_lastUnavailablePromptKey != promptKey) {
+        _lastUnavailablePromptKey = promptKey;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showServiceUnavailableDialog());
+      }
+    } else if (!hasRoute) {
+      _lastUnavailablePromptKey = '';
+    }
 
     return Column(
       children: [
@@ -1111,7 +1171,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               const SizedBox(width: 6),
               ChoiceChip(
                 visualDensity: VisualDensity.compact,
-                avatar: const Icon(Icons.local_shipping_outlined, size: 14),
+                avatar: const Icon(Icons.inventory_2_outlined, size: 14),
                 label: const Text('Parcel',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                 selected: ctrl.isParcelMode,
@@ -1242,7 +1302,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                               ),
                             ),
                             Text(
-                              ctrl.dropLatLng == null
+                              ctrl.dropLatLng == null || !serviceAvail
                                   ? '--'
                                   : '₹${ctrl.estimateFareFor(cat)}',
                               style: const TextStyle(
@@ -1310,7 +1370,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Service Unavailable in Area / 0 Captains within 25 km right now. Switch pickup city or check later.',
+                          'Service unavailable — 0 free Captains within pickup radius right now. Switch pickup location or check later.',
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -1525,9 +1585,19 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
+                  style: hasRoute && !serviceAvail
+                      ? ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFE2E8F0),
+                          foregroundColor: const Color(0xFF475569),
+                        )
+                      : null,
                   onPressed: _booking
                       ? null
                       : () async {
+                          if (hasRoute && !serviceAvail) {
+                            _showServiceUnavailableDialog();
+                            return;
+                          }
                           setState(() => _booking = true);
                           final err = await ctrl.bookRide(
                             parcelSafetyConfirmed: _parcelSafeAck,
@@ -1542,9 +1612,11 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                           }
                         },
                   child: Text(
-                    ctrl.dropLatLng == null
+                    !hasRoute
                         ? (ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide'))
-                        : '${ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide')} • ₹$fare',
+                        : (!serviceAvail
+                            ? 'Service unavailable in area'
+                            : '${ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide')} • ₹$fare'),
                   ),
                 ),
               ),
