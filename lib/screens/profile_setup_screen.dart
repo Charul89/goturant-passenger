@@ -20,6 +20,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final n = context.read<PassengerController>().profile?.fullName.trim() ?? '';
+      if (n.isNotEmpty && _nameCtrl.text.isEmpty) {
+        _nameCtrl.text = n;
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _nameCtrl.dispose();
     _emgNameCtrl.dispose();

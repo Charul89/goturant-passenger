@@ -11,6 +11,7 @@ class AppStrings {
       AppLanguage.hi: 'ई-रिक्शा, ऑटो, बाइक और कैब सुरक्षित बुक करें',
     },
     'enterPhone': {AppLanguage.en: '10-digit Mobile Number', AppLanguage.hi: '10-अंकों का मोबाइल नंबर'},
+    'continueGoogle': {AppLanguage.en: 'Continue with Google', AppLanguage.hi: 'Google से लॉगिन करें'},
     'getOtpWhatsapp': {AppLanguage.en: 'Get OTP on WhatsApp', AppLanguage.hi: 'WhatsApp पर OTP पाएं'},
     'getOtpSms': {AppLanguage.en: 'Get OTP on SMS', AppLanguage.hi: 'SMS पर OTP पाएं'},
     'verifyOtp': {AppLanguage.en: 'Verify & Continue', AppLanguage.hi: 'सत्यापित करें और आगे बढ़ें'},

@@ -7,7 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide LaunchMode;
+import 'package:supabase_flutter/supabase_flutter.dart' as sb show LaunchMode;
 import 'package:url_launcher/url_launcher.dart';
 import '../core/config/app_config.dart';
 import '../core/localization/app_strings.dart';
@@ -21,6 +22,16 @@ class PassengerController extends ChangeNotifier {
     Object error, {
     String fallback = 'Something went wrong. Please try again.',
   }) {
+    if (error is AuthException) {
+      final lowerMsg = error.message.toLowerCase();
+      if (lowerMsg.contains('provider') && lowerMsg.contains('not enabled')) {
+        return 'Google Sign-In is being activated on the server. Please try again shortly.';
+      }
+      if (lowerMsg.contains('access_denied') || lowerMsg.contains('cancel')) {
+        return 'Google Sign-In was cancelled.';
+      }
+      return error.message.trim().isNotEmpty ? error.message.trim() : fallback;
+    }
     if (error is FunctionException) {
       final details = error.details;
       if (details is Map && details['error'] != null) {
@@ -73,6 +84,7 @@ class PassengerController extends ChangeNotifier {
   Timer? _confirmTimer;
   Timer? _searchTimer;
   StreamSubscription<Position>? _gpsSub;
+  StreamSubscription<AuthState>? _authSub;
   final AudioPlayer _confirmAlertPlayer = AudioPlayer();
   String _lastAcceptedAlertRideId = '';
   int _confirmSecondsLeft = 60;
@@ -94,6 +106,10 @@ class PassengerController extends ChangeNotifier {
   String _pendingPhone = '';
   String _otpChannel = 'sms';
   int _resendSeconds = 0;
+  String _pendingGoogleEmail = '';
+  String _pendingGoogleName = '';
+  bool _needsGooglePhone = false;
+  String? _googleAuthError;
 
   LatLng _pickupLatLng = const LatLng(26.4650, 79.5150);
   String _pickupName = 'Detecting current GPS...';
@@ -172,6 +188,10 @@ class PassengerController extends ChangeNotifier {
   String get pendingPhone => _pendingPhone;
   String get otpChannel => _otpChannel;
   int get resendSeconds => _resendSeconds;
+  String get pendingGoogleEmail => _pendingGoogleEmail;
+  String get pendingGoogleName => _pendingGoogleName;
+  bool get needsGooglePhone => _needsGooglePhone;
+  String? get googleAuthError => _googleAuthError;
   LatLng get pickupLatLng => _pickupLatLng;
   String get pickupName => _pickupName;
   LatLng? get dropLatLng => _dropLatLng;
@@ -333,6 +353,9 @@ class PassengerController extends ChangeNotifier {
             unawaited(loadDashboardData());
           }
         }
+        if (_profile == null && _db.auth.currentSession != null) {
+          await _onAuthStateChanged(_db.auth.currentSession);
+        }
       }
       unawaited(AppPermissionService.requestPassengerPermissions());
     } catch (e) {
@@ -416,6 +439,9 @@ class PassengerController extends ChangeNotifier {
       await Supabase.initialize(url: url, anonKey: key);
     } catch (_) {}
     _backendConfigured = true;
+    _authSub ??= _db.auth.onAuthStateChange.listen((data) {
+      unawaited(_onAuthStateChanged(data.session));
+    });
   }
 
   Future<String?> configureBackend(String url, String anonKey) async {
@@ -443,6 +469,163 @@ class PassengerController extends ChangeNotifier {
         _language == AppLanguage.en ? AppLanguage.hi : AppLanguage.en;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('lang', _language.name);
+    notifyListeners();
+  }
+
+  // --- Google Sign-In & Mobile Number Linking ---
+  Future<String?> signInWithGoogle() async {
+    if (!_backendConfigured) {
+      return 'Backend not connected.';
+    }
+    _googleAuthError = null;
+    try {
+      final started = await _db.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: 'goturant://login-callback',
+        authScreenLaunchMode: sb.LaunchMode.externalApplication,
+      );
+      if (!started) {
+        return 'Unable to open Google Sign-In. Please check your browser app.';
+      }
+      return null;
+    } catch (e) {
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Google Sign-In could not start. Please try again.',
+      );
+    }
+  }
+
+  Future<void> _onAuthStateChanged(Session? session) async {
+    final user = session?.user;
+    if (user == null || _profile != null) return;
+    final rawEmail = (user.email ?? '').trim();
+    final email = rawEmail.toLowerCase();
+    if (email.isEmpty) return;
+
+    final meta = user.userMetadata ?? const <String, dynamic>{};
+    final gName = (meta['full_name'] ?? meta['name'] ?? '').toString().trim();
+
+    try {
+      final variants = {email, if (rawEmail.isNotEmpty) rawEmail}.toList();
+      final existing = await _db
+          .from('profiles')
+          .select()
+          .inFilter('email', variants)
+          .order('created_at', ascending: true)
+          .limit(1)
+          .maybeSingle();
+
+      if (existing != null) {
+        _profile = PassengerProfile.fromJson(existing);
+        _pendingGoogleEmail = '';
+        _pendingGoogleName = '';
+        _needsGooglePhone = false;
+        _googleAuthError = null;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('passenger_phone', _profile!.phone);
+        await loadDashboardData();
+      } else {
+        _pendingGoogleEmail = email;
+        _pendingGoogleName = gName;
+        _needsGooglePhone = true;
+        _googleAuthError = null;
+      }
+    } catch (e) {
+      _googleAuthError = friendlyErrorMessage(
+        e,
+        fallback: 'Could not finish Google Sign-In. Please try again.',
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<String?> completeGooglePhoneSignup({
+    required String rawPhone,
+    String fullName = '',
+    String referredByCode = '',
+  }) async {
+    if (!_backendConfigured) return 'Backend not connected.';
+    if (_pendingGoogleEmail.isEmpty) {
+      return 'Please sign in with Google first.';
+    }
+    final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 10) {
+      return 'Please enter a valid 10-digit mobile number.';
+    }
+    final formatted = '+91$digits';
+    final cleanName =
+        fullName.trim().isNotEmpty ? fullName.trim() : _pendingGoogleName;
+    final cleanRef = referredByCode.trim().toUpperCase();
+
+    try {
+      final existing = await _db
+          .from('profiles')
+          .select()
+          .eq('phone', formatted)
+          .maybeSingle();
+
+      Map<String, dynamic> finalRow;
+      if (existing != null) {
+        final existingEmail =
+            (existing['email'] ?? '').toString().trim().toLowerCase();
+        if (existingEmail.isNotEmpty && existingEmail != _pendingGoogleEmail) {
+          return 'This mobile number is already linked to another Google account. Please enter another number or switch your Google account.';
+        }
+        final patch = <String, dynamic>{'email': _pendingGoogleEmail};
+        if ((existing['full_name'] ?? '').toString().trim().isEmpty &&
+            cleanName.isNotEmpty) {
+          patch['full_name'] = cleanName;
+        }
+        finalRow = await _db
+            .from('profiles')
+            .update(patch)
+            .eq('id', existing['id'])
+            .select()
+            .single();
+      } else {
+        final refCode = 'GT${1000 + _random.nextInt(8999)}';
+        finalRow = await _db
+            .from('profiles')
+            .insert({
+              'phone': formatted,
+              'email': _pendingGoogleEmail,
+              'full_name': cleanName,
+              'role': 'passenger',
+              'referral_code': refCode,
+              if (cleanRef.isNotEmpty) 'referred_by_code': cleanRef,
+              'onboarding_stage': 'started',
+            })
+            .select()
+            .single();
+      }
+
+      _profile = PassengerProfile.fromJson(finalRow);
+      _pendingGoogleEmail = '';
+      _pendingGoogleName = '';
+      _needsGooglePhone = false;
+      _googleAuthError = null;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('passenger_phone', _profile!.phone);
+      await loadDashboardData();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Could not save your mobile number. Please try again.',
+      );
+    }
+  }
+
+  Future<void> switchGoogleAccount() async {
+    try {
+      await _db.auth.signOut();
+    } catch (_) {}
+    _pendingGoogleEmail = '';
+    _pendingGoogleName = '';
+    _needsGooglePhone = false;
+    _googleAuthError = null;
     notifyListeners();
   }
 
@@ -593,9 +776,16 @@ class PassengerController extends ChangeNotifier {
     _gpsSub?.cancel();
     _confirmTimer?.cancel();
     _searchTimer?.cancel();
+    try {
+      await _db.auth.signOut();
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('passenger_phone');
     _profile = null;
+    _pendingGoogleEmail = '';
+    _pendingGoogleName = '';
+    _needsGooglePhone = false;
+    _googleAuthError = null;
     _activeRide = null;
     _pendingPaymentCompletedRide = null;
     notifyListeners();
@@ -1721,6 +1911,7 @@ class PassengerController extends ChangeNotifier {
     _confirmTimer?.cancel();
     _searchTimer?.cancel();
     _gpsSub?.cancel();
+    _authSub?.cancel();
     _confirmAlertPlayer.dispose();
     super.dispose();
   }
