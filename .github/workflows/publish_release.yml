@@ -1,0 +1,42 @@
+name: Publish Signed APK Release Asset
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Workflow Run ID'
+        required: true
+        type: string
+      tag:
+        description: 'Release Tag'
+        required: true
+        type: string
+      asset_name:
+        description: 'APK Asset Name'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Built APK Artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/apk_dl
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" -D /tmp/apk_dl
+          APK_FILE=$(find /tmp/apk_dl -name "*.apk" | head -n 1)
+          test -n "$APK_FILE"
+          cp "$APK_FILE" "${{ inputs.asset_name }}"
+          ls -lh "${{ inputs.asset_name }}"
+
+      - name: Upload Asset to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.tag }}" "${{ inputs.asset_name }}" --repo "${{ github.repository }}" --clobber
