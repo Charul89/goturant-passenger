@@ -1,7 +1,7 @@
 name: goturant_passenger
 description: "GoTurant Passenger App (Android & iOS) - Fast GPS, Multi-Source Search, OTP Login, Wallet/UPI, Smart Drop PIN & Live Dispatch."
 publish_to: 'none'
-version: 2.0.7+9
+version: 2.0.8+10
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

@@ -34,6 +34,68 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   int _ratingStars = 5;
   final _reviewCtrl = TextEditingController();
   String _lastUnavailablePromptKey = '';
+  bool _showingSearchExpiredDialog = false;
+
+  Future<void> _showSearchExpiredDialog(
+    PassengerController ctrl,
+    Map<String, String> prompt,
+  ) async {
+    if (!mounted) {
+      _showingSearchExpiredDialog = false;
+      return;
+    }
+    final retry = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.schedule_outlined, color: Color(0xFFEA580C)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                prompt['title'] ?? 'No Captain Available',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          prompt['reason'] ??
+              'Captains are currently busy or unavailable right now. Please retry or cancel.',
+          style: const TextStyle(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryYellow,
+              foregroundColor: AppTheme.charcoal,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Retry Ride',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ),
+    );
+    ctrl.clearSearchExpiredPrompt();
+    _showingSearchExpiredDialog = false;
+    if (retry == true && mounted) {
+      final err = await ctrl.retryLastTimedOutRide();
+      if (err != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: AppTheme.dangerRed),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -488,6 +550,14 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
     final lang = ctrl.language;
     final activeRide = ctrl.activeRide;
     final unpaidDone = ctrl.pendingPaymentCompletedRide;
+
+    final expiredPrompt = ctrl.searchExpiredPrompt;
+    if (expiredPrompt != null && !_showingSearchExpiredDialog) {
+      _showingSearchExpiredDialog = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showSearchExpiredDialog(ctrl, expiredPrompt);
+      });
+    }
 
     // 1. Rapido Home Dashboard (when no drop selected yet and no active/unpaid ride)
     if (activeRide == null &&
@@ -1061,7 +1131,9 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${ctrl.freeCaptains.length} Free ON-DUTY Captains Nearby',
+                        ctrl.freeCaptains.isNotEmpty
+                            ? '${ctrl.freeCaptains.length} Captains Available Nearby'
+                            : 'No Available Captain Nearby',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       const Text(
@@ -1193,8 +1265,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                 ),
                 child: Text(
                   freeMatching.isNotEmpty
-                      ? '${freeMatching.length} Free'
-                      : '0 Free',
+                      ? 'Captain Available'
+                      : 'No Available Captain',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -1280,13 +1352,13 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                       }
                                       final list = ctrl.freeCaptainsFor(cat);
                                       if (list.isEmpty) {
-                                        return 'No free Captain within pickup radius';
+                                        return 'No Available Captain';
                                       }
                                       final nearestKm = OsmService.haversineKm(
                                         ctrl.pickupLatLng,
                                         list.first.location,
                                       );
-                                      return '${list.length} free • Nearest $nearestKm km away';
+                                      return 'Captain Available (${list.length}) • Nearest $nearestKm km away';
                                     }(),
                                     style: TextStyle(
                                       fontSize: 12,
@@ -1649,7 +1721,9 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               ),
               const Spacer(),
               Text(
-                '${ride.rideCode} • ₹${ride.finalFare}',
+                ride.status == 'searching'
+                    ? 'Ride Fare • ₹${ride.finalFare}'
+                    : '${ride.rideCode} • ₹${ride.finalFare}',
                 style:
                     const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
               ),

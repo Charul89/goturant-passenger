@@ -90,6 +90,8 @@ class PassengerController extends ChangeNotifier {
   int _confirmSecondsLeft = 60;
   int _searchingSecondsLeft = 90;
   String? _rideNotice;
+  Map<String, String>? _searchExpiredPrompt;
+  String _lastRetryBookingType = 'ride';
   DateTime? _scheduledFor;
   String _riderName = '';
   String _riderPhone = '';
@@ -291,6 +293,7 @@ class PassengerController extends ChangeNotifier {
   int get confirmSecondsLeft => _confirmSecondsLeft;
   int get searchingSecondsLeft => _searchingSecondsLeft;
   String? get rideNotice => _rideNotice;
+  Map<String, String>? get searchExpiredPrompt => _searchExpiredPrompt;
   DateTime? get scheduledFor => _scheduledFor;
   String get riderName => _riderName;
   String get riderPhone => _riderPhone;
@@ -1199,6 +1202,20 @@ class PassengerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearSearchExpiredPrompt() {
+    _searchExpiredPrompt = null;
+    notifyListeners();
+  }
+
+  Future<String?> retryLastTimedOutRide() async {
+    _searchExpiredPrompt = null;
+    _bookingType = _lastRetryBookingType;
+    await refreshFreeCaptains();
+    final err = await bookRide();
+    notifyListeners();
+    return err;
+  }
+
   Future<String?> applyPromoCode(String code) async {
     final clean = code.trim().toUpperCase();
     if (clean.isEmpty) {
@@ -1283,7 +1300,9 @@ class PassengerController extends ChangeNotifier {
     final commission = ((finalFare * rule.commissionPercent) / 100).round();
     final otp = (1000 + _random.nextInt(9000)).toString();
     final dropOtp = (1000 + _random.nextInt(9000)).toString();
-    final rideCode = '${isParcelMode ? 'GP' : 'GT'}-${1000 + _random.nextInt(8999)}';
+    final rideCode = '${isParcelMode ? 'GP' : 'BK'}-${1000 + _random.nextInt(8999)}';
+    _lastRetryBookingType = _bookingType;
+    _searchExpiredPrompt = null;
     final surgeApplied = _surgeEnabled
         ? rule.surgeMultiplier.clamp(1.0, _maxSurgeMultiplier)
         : 1.0;
@@ -1449,8 +1468,49 @@ class PassengerController extends ChangeNotifier {
       }
       if (_searchingSecondsLeft <= 1) {
         t.cancel();
-        _rideNotice =
-            'No nearby Captain accepted within 90s. Try another vehicle or check again.';
+        final timedOutRide = _activeRide;
+        final cat = timedOutRide?.category ?? _selectedCategory;
+        final pickup = timedOutRide?.pickupLatLng ?? _pickupLatLng;
+        final maxRad = (_pricing[cat]?.maxPickupRadiusKm ?? 15.0);
+        int busyNearby = 0;
+        int freeNearby = 0;
+        try {
+          final rows = await _db
+              .from('captains')
+              .select('id, duty_status, current_lat, current_lng')
+              .eq('kyc_status', 'approved')
+              .eq('vehicle_category', cat.dbKey);
+          for (final raw in (rows as List)) {
+            final m = raw as Map<String, dynamic>;
+            final lat = (m['current_lat'] as num?)?.toDouble();
+            final lng = (m['current_lng'] as num?)?.toDouble();
+            if (lat == null || lng == null) continue;
+            final distKm = OsmService.haversineKm(pickup, LatLng(lat, lng));
+            if (distKm > maxRad + 0.5) continue;
+            final st = (m['duty_status'] ?? 'offline').toString();
+            if (st == 'on_ride') {
+              busyNearby++;
+            } else if (st == 'free') {
+              freeNearby++;
+            }
+          }
+        } catch (_) {}
+
+        final String title = busyNearby > 0 && freeNearby == 0
+            ? 'Captains Busy Right Now'
+            : (freeNearby > 0 ? 'No Captain Accepted Yet' : 'No Available Captain');
+        final String reason = busyNearby > 0 && freeNearby == 0
+            ? 'All nearby ${cat.displayName} Captains ($busyNearby) are currently busy on other rides. Would you like to retry or cancel?'
+            : (freeNearby > 0
+                ? 'Nearby ${cat.displayName} Captains ($freeNearby online) did not accept within 90 seconds — they may be busy right now. Retry ride or cancel?'
+                : 'No ${cat.displayName} Captain is currently free or available in your pickup area right now. Please retry or cancel.');
+
+        _rideNotice = null;
+        _searchExpiredPrompt = {
+          'title': title,
+          'reason': reason,
+          'category': cat.displayName,
+        };
         await cancelActiveRide();
       } else {
         _searchingSecondsLeft--;
