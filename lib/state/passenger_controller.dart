@@ -1934,12 +1934,13 @@ class PassengerController extends ChangeNotifier {
     await autoVerifyPendingPayments();
   }
 
-  Future<String> askAiAssistant(String message) async {
+  Future<String> askAiAssistant(String message, {String? lang}) async {
     if (_profile == null) return 'Please login first to use GoTurant AI.';
     try {
       final res = await _db.functions.invoke('ai-assistant', body: {
         'role': 'passenger',
         'message': message,
+        'lang': lang ?? (_language == AppLanguage.hi ? 'hi' : 'auto'),
         'profile_id': _profile!.id,
         'lat': _pickupLatLng.latitude,
         'lng': _pickupLatLng.longitude,

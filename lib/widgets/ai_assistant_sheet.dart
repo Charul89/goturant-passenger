@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import '../core/theme/app_theme.dart';
+import '../models/passenger_models.dart';
 import '../state/passenger_controller.dart';
 
 class PassengerAiAssistantSheet extends StatefulWidget {
@@ -25,20 +27,72 @@ class PassengerAiAssistantSheet extends StatefulWidget {
 class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
+  final SpeechToText _speech = SpeechToText();
   final List<Map<String, String>> _messages = [
     {
       'sender': 'ai',
       'text':
-          'Namaste! Main GoTurant AI hoon. Wallet balance/PayU verify, ride kiraya, parcel booking, ya area availability ke baare mein poochiye!',
+          'Namaste! Main GoTurant AI hoon. Aap Hindi (हिंदी) ya English dono mein kuchh bhi type ya bol kar poochh sakte hain — Rides, Wallet, PayU, Fares, Date/Time, ya GK!',
     },
   ];
   bool _busy = false;
+  bool _listening = false;
+  String _replyLang = 'auto'; // 'auto' | 'hi' | 'en'
+
+  @override
+  void initState() {
+    super.initState();
+    final ctrl = context.read<PassengerController>();
+    if (ctrl.language == AppLanguage.hi) {
+      _replyLang = 'hi';
+    }
+  }
 
   @override
   void dispose() {
+    _speech.stop();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleMic() async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    final ok = await _speech.initialize(
+      onStatus: (s) {
+        if (!mounted) return;
+        if (s == 'done' || s == 'notListening') {
+          setState(() => _listening = false);
+        }
+      },
+      onError: (_) {
+        if (mounted) setState(() => _listening = false);
+      },
+    );
+    if (!ok || !mounted) return;
+    setState(() => _listening = true);
+    final locale = _replyLang == 'en' ? 'en_IN' : 'hi_IN';
+    await _speech.listen(
+      localeId: locale,
+      listenFor: const Duration(seconds: 10),
+      pauseFor: const Duration(seconds: 2),
+      onResult: (res) {
+        if (!mounted) return;
+        final words = res.recognizedWords.trim();
+        if (words.isNotEmpty) {
+          _inputCtrl.text = words;
+          _inputCtrl.selection =
+              TextSelection.fromPosition(TextPosition(offset: words.length));
+        }
+        if (res.finalResult) {
+          setState(() => _listening = false);
+        }
+      },
+    );
   }
 
   Future<void> _send([String? preset]) async {
@@ -53,7 +107,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
     _scrollToBottom();
 
     final ctrl = context.read<PassengerController>();
-    final reply = await ctrl.askAiAssistant(msg);
+    final reply = await ctrl.askAiAssistant(msg, lang: _replyLang);
     if (!mounted) return;
 
     setState(() {
@@ -67,7 +121,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollCtrl.hasClients) {
         _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent + 120,
+          _scrollCtrl.position.maxScrollExtent + 140,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
@@ -81,7 +135,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.72,
+        height: MediaQuery.of(context).size.height * 0.78,
         child: Column(
           children: [
             const SizedBox(height: 10),
@@ -99,16 +153,46 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
                 child: Icon(Icons.auto_awesome, color: AppTheme.charcoal),
               ),
               title: const Text(
-                'GoTurant AI Assistant',
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                'GoTurant AI (हिंदी + English)',
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
               ),
               subtitle: Text(
-                'Instant Help • Wallet ₹${ctrl.profile?.walletBalance ?? 0}',
-                style: const TextStyle(fontSize: 12),
+                'Wallet ₹${ctrl.profile?.walletBalance ?? 0} • Ask via Text or Mic',
+                style: const TextStyle(fontSize: 11.5),
               ),
               trailing: IconButton(
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close, size: 20),
                 onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+              child: Row(
+                children: [
+                  const Text(
+                    'Reply Language:',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 8),
+                  for (final opt in const [
+                    ('auto', 'Auto'),
+                    ('hi', 'हिंदी'),
+                    ('en', 'English'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          opt.$2,
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w800),
+                        ),
+                        selected: _replyLang == opt.$1,
+                        onSelected: (_) => setState(() => _replyLang = opt.$1),
+                      ),
+                    ),
+                ],
               ),
             ),
             const Divider(height: 1),
@@ -118,10 +202,11 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
               child: Row(
                 children: [
                   for (final q in const [
-                    'Mera wallet & pending payment check karo',
-                    'E-Rickshaw aur Parcel kiraya kya hai?',
-                    'Kya mere area mein GoTurant chalu hai?',
-                    'SOS aur safety features batao',
+                    'मेरी आज की कितनी राइड्स पूरी हुईं?',
+                    'Check Wallet & PayU status',
+                    'आज कौन सा दिन और समय है?',
+                    'What are fare & parcel rates?',
+                    'मेरा नाम और प्रोफ़ाइल बताओ',
                   ])
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
@@ -151,7 +236,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 10),
                       constraints: BoxConstraints(
-                        maxWidth: MediaQuery.of(context).size.width * 0.78,
+                        maxWidth: MediaQuery.of(context).size.width * 0.80,
                       ),
                       decoration: BoxDecoration(
                         color: isAi
@@ -165,7 +250,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
                         m['text'] ?? '',
                         style: TextStyle(
                           fontSize: 13.5,
-                          height: 1.35,
+                          height: 1.38,
                           fontWeight: isAi ? FontWeight.w500 : FontWeight.w700,
                           color: isAi
                               ? (ctrl.isDark ? Colors.white : AppTheme.charcoal)
@@ -177,6 +262,17 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
                 },
               ),
             ),
+            if (_listening)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(
+                  'Listening... Speak in Hindi or English',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.dangerRed),
+                ),
+              ),
             if (_busy)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -192,13 +288,23 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
-                        hintText: 'Ask about wallet, PayU, ride, or area...',
+                        hintText: 'हिंदी या English में कोई भी सवाल पूछें...',
                         isDense: true,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
+                            horizontal: 14, vertical: 11),
+                        suffixIcon: IconButton(
+                          tooltip: 'Speak Hindi/English',
+                          icon: Icon(
+                            _listening ? Icons.mic : Icons.mic_none,
+                            color: _listening
+                                ? AppTheme.dangerRed
+                                : AppTheme.primaryYellowDark,
+                          ),
+                          onPressed: _busy ? null : _toggleMic,
+                        ),
                       ),
                     ),
                   ),
