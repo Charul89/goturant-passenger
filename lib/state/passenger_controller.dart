@@ -962,6 +962,20 @@ class PassengerController extends ChangeNotifier {
   }
 
   Future<void> openDeviceLocationSettings() async {
+    try {
+      await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (enabled) {
+        _gpsDisabled = false;
+        await detectCurrentGpsPickup();
+        return;
+      }
+    } catch (_) {}
     await Geolocator.openLocationSettings();
   }
 
@@ -1030,14 +1044,14 @@ class PassengerController extends ChangeNotifier {
         pos = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 6),
+            timeLimit: Duration(seconds: 15),
           ),
         );
       } catch (_) {
         pos = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
+            timeLimit: Duration(seconds: 10),
           ),
         );
       }
@@ -1309,8 +1323,10 @@ class PassengerController extends ChangeNotifier {
         .eq('kyc_status', 'approved')
         .eq('duty_status', 'free');
 
-    _freeCaptains = (rows as List<dynamic>).map((row) {
-      final map = row as Map<String, dynamic>;
+    _freeCaptains = (rows as List<dynamic>)
+        .map((row) => row as Map<String, dynamic>)
+        .where((map) => map['current_lat'] != null && map['current_lng'] != null)
+        .map((map) {
       final prof = map['profiles'] as Map<String, dynamic>?;
       return FreeCaptainMarker(
         id: map['id'].toString(),
@@ -1647,13 +1663,14 @@ class PassengerController extends ChangeNotifier {
     if (row['captains'] != null) {
       final c = row['captains'] as Map<String, dynamic>;
       final p = c['profiles'] as Map<String, dynamic>?;
+      final cLat = (c['current_lat'] as num?)?.toDouble() ??
+          (row['pickup_lat'] as num).toDouble();
+      final cLng = (c['current_lng'] as num?)?.toDouble() ??
+          (row['pickup_lng'] as num).toDouble();
       capMarker = FreeCaptainMarker(
         id: c['id'].toString(),
         category: VehicleCategoryDb.fromDb(c['vehicle_category'].toString()),
-        location: LatLng(
-          (c['current_lat'] as num).toDouble(),
-          (c['current_lng'] as num).toDouble(),
-        ),
+        location: LatLng(cLat, cLng),
         vehicleNumber: (c['vehicle_number'] ?? '').toString(),
         vehicleModel: (c['vehicle_model'] ?? '').toString(),
         rating: (c['rating'] as num? ?? 4.8).toDouble(),
@@ -1718,9 +1735,9 @@ class PassengerController extends ChangeNotifier {
     );
   }
 
-  void _startSearchTimeout() {
+  void _startSearchTimeout({int initialSecondsLeft = 90}) {
     _searchTimer?.cancel();
-    _searchingSecondsLeft = 90;
+    _searchingSecondsLeft = initialSecondsLeft.clamp(1, 90);
     _searchTimer = Timer.periodic(const Duration(seconds: 1), (t) async {
       if (_activeRide == null || _activeRide!.status != 'searching') {
         t.cancel();
@@ -1896,9 +1913,44 @@ class PassengerController extends ChangeNotifier {
         _pendingPaymentCompletedRide = null;
       }
     } else {
-      _activeRide = _rideFromRow(rows.first as Map<String, dynamic>);
-      _pendingPaymentCompletedRide = null;
-      if (_activeRide!.status != 'searching') {
+      final firstRow = rows.first as Map<String, dynamic>;
+      final candidate = _rideFromRow(firstRow);
+      if (candidate.status == 'searching') {
+        final createdRaw = firstRow['created_at']?.toString();
+        final createdDt =
+            createdRaw != null ? DateTime.tryParse(createdRaw)?.toUtc() : null;
+        final elapsed = createdDt != null
+            ? DateTime.now().toUtc().difference(createdDt).inSeconds
+            : 0;
+        if (elapsed >= 90) {
+          _activeRide = candidate;
+          await cancelActiveRide(
+            cancelledBy: 'system',
+            reason: 'Search expired after closing app',
+          );
+          if (elapsed < 180) {
+            _searchExpiredPrompt = {
+              'title': 'No Captain Accepted Yet',
+              'reason':
+                  'Your ${candidate.category.displayName} search timed out after 90 seconds. Would you like to retry or cancel?',
+              'category': candidate.category.displayName,
+            };
+          } else {
+            _rideNotice = 'Previous expired search cleared automatically.';
+          }
+          notifyListeners();
+          return;
+        }
+        _activeRide = candidate;
+        _pendingPaymentCompletedRide = null;
+        final remaining = (90 - elapsed).clamp(1, 90);
+        if (_searchTimer == null || !_searchTimer!.isActive) {
+          _searchingSecondsLeft = remaining;
+          _startSearchTimeout(initialSecondsLeft: remaining);
+        }
+      } else {
+        _activeRide = candidate;
+        _pendingPaymentCompletedRide = null;
         _searchTimer?.cancel();
       }
       if (_activeRide!.status == 'accepted') {
@@ -1930,13 +1982,22 @@ class PassengerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String?> createAndLaunchPaymentOrder({
+  Future<({String? paymentUrl, String? orderRef, String? error})>
+      createOnlinePaymentOrder({
     required int amount,
     required String purpose, // 'ride_payment' | 'parcel_payment' | 'passenger_wallet_topup'
     String? rideId,
   }) async {
-    if (_profile == null) return 'Please login first.';
-    if (amount < 1 || amount > 25000) return 'Enter a valid amount (₹1 – ₹25,000).';
+    if (_profile == null) {
+      return (paymentUrl: null, orderRef: null, error: 'Please login first.');
+    }
+    if (amount < 1 || amount > 25000) {
+      return (
+        paymentUrl: null,
+        orderRef: null,
+        error: 'Enter a valid amount (₹1 – ₹25,000).'
+      );
+    }
     try {
       final res = await _db.functions.invoke('create-payment-order', body: {
         'purpose': purpose,
@@ -1946,29 +2007,58 @@ class PassengerController extends ChangeNotifier {
         'customer_name': _profile!.fullName,
         'customer_phone': _profile!.phone,
       });
-      final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
+      final map =
+          res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
       if (map != null && map['ok'] == true && map['payment_url'] != null) {
         _lastPaymentOrderRef = (map['order_ref'] ?? '').toString();
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('pass_last_order_ref', _lastPaymentOrderRef);
         notifyListeners();
-        final uri = Uri.tryParse(map['payment_url'].toString());
-        if (uri != null) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
-        return null;
+        return (
+          paymentUrl: map['payment_url'].toString(),
+          orderRef: _lastPaymentOrderRef,
+          error: null,
+        );
       }
-      return friendlyErrorMessage(
-        map?['error'] ?? '',
-        fallback:
-            'Online payment is temporarily unavailable. Please try again later or pay via cash.',
+      return (
+        paymentUrl: null,
+        orderRef: null,
+        error: friendlyErrorMessage(
+          map?['error'] ?? '',
+          fallback:
+              'Online payment is temporarily unavailable. Please try again later or pay via cash.',
+        ),
       );
     } catch (e) {
-      return friendlyErrorMessage(
-        e,
-        fallback: 'Unable to start online payment right now. Please try again.',
+      return (
+        paymentUrl: null,
+        orderRef: null,
+        error: friendlyErrorMessage(
+          e,
+          fallback: 'Unable to start online payment right now. Please try again.',
+        ),
       );
     }
+  }
+
+  Future<String?> createAndLaunchPaymentOrder({
+    required int amount,
+    required String purpose, // 'ride_payment' | 'parcel_payment' | 'passenger_wallet_topup'
+    String? rideId,
+  }) async {
+    final res = await createOnlinePaymentOrder(
+      amount: amount,
+      purpose: purpose,
+      rideId: rideId,
+    );
+    if (res.paymentUrl != null) {
+      final uri = Uri.tryParse(res.paymentUrl!);
+      if (uri != null) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      return null;
+    }
+    return res.error;
   }
 
   void dismissCompletedPaymentPanel() {
@@ -2055,19 +2145,28 @@ class PassengerController extends ChangeNotifier {
     }
   }
 
-  Future<void> cancelActiveRide() async {
+  Future<void> cancelActiveRide({
+    String cancelledBy = 'passenger',
+    String reason = 'Cancelled by Passenger',
+  }) async {
     if (_activeRide == null) return;
     final ride = _activeRide!;
+    _searchTimer?.cancel();
     int appliedFee = 0;
     try {
       final feeRes = await _db.rpc('cancel_ride_with_fee_atomic', params: {
         'p_ride_id': ride.id,
-        'p_cancelled_by': 'passenger',
-        'p_reason': 'Cancelled by Passenger',
+        'p_cancelled_by': cancelledBy,
+        'p_reason': reason,
       });
       appliedFee = (feeRes as num? ?? 0).toInt();
     } catch (_) {
-      await _db.from('rides').update({'status': 'cancelled'}).eq('id', ride.id);
+      await _db.from('rides').update({
+        'status': 'cancelled',
+        'cancelled_by': cancelledBy,
+        'cancel_reason': reason,
+        'cancelled_at': DateTime.now().toIso8601String(),
+      }).eq('id', ride.id);
       if (ride.captainId != null) {
         await _db
             .from('captains')
@@ -2075,7 +2174,7 @@ class PassengerController extends ChangeNotifier {
       }
     }
     _activeRide = null;
-    if (appliedFee > 0) {
+    if (appliedFee > 0 && cancelledBy == 'passenger') {
       _rideNotice =
           'Ride cancelled. Late cancellation fee ₹$appliedFee applied to your Wallet.';
     }

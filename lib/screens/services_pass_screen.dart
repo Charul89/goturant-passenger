@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../models/passenger_models.dart';
 import '../state/passenger_controller.dart';
+import '../widgets/in_app_payment_sheet.dart';
 import '../widgets/vehicle_art.dart';
 
 /// Rapido-style 3D All Services & Power Pass screen matching goturant_web.
@@ -154,13 +155,26 @@ class ServicesPassScreen extends StatelessWidget {
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: () async {
-                  final err = await ctrl.createAndLaunchPaymentOrder(
+                  final res = await ctrl.createOnlinePaymentOrder(
                     amount: 99,
                     purpose: 'passenger_wallet_topup',
                   );
-                  if (err != null && context.mounted) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(err)));
+                  if (res.error != null) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(res.error!)));
+                    }
+                    return;
+                  }
+                  if (res.paymentUrl != null && context.mounted) {
+                    await InAppPaymentScreen.open(
+                      context,
+                      paymentUrl: res.paymentUrl!,
+                      title: 'GoTurant Power Pass • ₹99',
+                    );
+                    if (context.mounted) {
+                      await ctrl.autoVerifyPendingPayments();
+                    }
                   }
                 },
                 child: const Text('Buy Power Pass • ₹99'),

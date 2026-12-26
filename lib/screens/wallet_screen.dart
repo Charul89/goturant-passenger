@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../state/passenger_controller.dart';
 import '../widgets/help_pill_button.dart';
+import '../widgets/in_app_payment_sheet.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -48,19 +49,27 @@ class _WalletScreenState extends State<WalletScreen> {
     }
     setState(() => _amountError = null);
     final ctrl = context.read<PassengerController>();
-    final err = await ctrl.createAndLaunchPaymentOrder(
+    final res = await ctrl.createOnlinePaymentOrder(
       amount: amount,
       purpose: 'passenger_wallet_topup',
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err ??
-              'Complete payment in the secure checkout window; balance credits automatically once verified!',
-        ),
-      ),
-    );
+    if (res.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.error!)),
+      );
+      return;
+    }
+    if (res.paymentUrl != null) {
+      await InAppPaymentScreen.open(
+        context,
+        paymentUrl: res.paymentUrl!,
+        title: 'Add ₹$amount to Wallet',
+      );
+      if (mounted) {
+        await _verifyLastOrder();
+      }
+    }
   }
 
   Future<void> _verifyLastOrder() async {

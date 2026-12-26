@@ -8,7 +8,7 @@ import '../models/passenger_models.dart';
 import '../services/native_bridge_service.dart';
 import '../services/osm_service.dart';
 import '../state/passenger_controller.dart';
-import '../widgets/ai_assistant_sheet.dart';
+import '../widgets/in_app_payment_sheet.dart';
 import '../widgets/vehicle_art.dart';
 import 'place_search_screen.dart';
 
@@ -19,7 +19,8 @@ class PassengerHomeScreen extends StatefulWidget {
   State<PassengerHomeScreen> createState() => _PassengerHomeScreenState();
 }
 
-class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
+class _PassengerHomeScreenState extends State<PassengerHomeScreen>
+    with WidgetsBindingObserver {
   static bool _overlayPromptedThisSession = false;
   final MapController _mapController = MapController();
   final _promoCtrl = TextEditingController();
@@ -38,6 +39,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   bool _showingSearchExpiredDialog = false;
   String _shownCaptainConfirmRideId = '';
   bool _canFullScreen = true;
+  LatLng? _lastCenteredPickup;
 
   void _maybeShowCaptainConfirmDialog(PassengerController ctrl) {
     final ride = ctrl.activeRide;
@@ -339,6 +341,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _checkOverlayPermission();
       final fs = await NativeBridgeService.canUseFullScreenIntent();
@@ -346,6 +349,16 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
         setState(() => _canFullScreen = fs);
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final ctrl = context.read<PassengerController>();
+      ctrl.detectCurrentGpsPickup();
+      ctrl.refreshActiveRide();
+      ctrl.autoVerifyPendingPayments();
+    }
   }
 
   void _showServiceUnavailableDialog() {
@@ -432,6 +445,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _promoCtrl.dispose();
     _landmarkCtrl.dispose();
     _parcelRecvNameCtrl.dispose();
@@ -898,43 +912,49 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
           flex: (activeRide == null && unpaidDone == null) ? 4 : 5,
           child: Stack(
             children: [
-              FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: ctrl.pickupLatLng,
-                  initialZoom: 14.2,
-                  onTap: (activeRide != null || unpaidDone != null)
-                      ? null
-                      : (_, LatLng point) async {
-                          setState(() => _pickingOnMap = false);
-                          final label = await OsmService.reverseGeocode(
-                            point,
-                            googlePlacesApiKey: ctrl.googlePlacesApiKey,
-                          );
-                          await ctrl.setDropPlace(label, point);
-                        },
-                ),
-                children: [
-                  if (ctrl.isDark)
-                    ColorFiltered(
-                      colorFilter: const ColorFilter.matrix(<double>[
-                        -0.88, 0, 0, 0, 240,
-                        0, -0.88, 0, 0, 240,
-                        0, 0, -0.88, 0, 240,
-                        0, 0, 0, 1, 0,
-                      ]),
-                      child: TileLayer(
+              Builder(builder: (_) {
+                if (activeRide == null &&
+                    unpaidDone == null &&
+                    ctrl.dropLatLng == null &&
+                    (_lastCenteredPickup == null ||
+                        OsmService.haversineKm(
+                                _lastCenteredPickup!, ctrl.pickupLatLng) >
+                            0.15)) {
+                  final target = ctrl.pickupLatLng;
+                  _lastCenteredPickup = target;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    try {
+                      _mapController.move(target, 14.8);
+                    } catch (_) {}
+                  });
+                }
+                return Container(
+                  color: const Color(0xFFF3F4F6),
+                  child: FlutterMap(
+                    mapController: _mapController,
+                    options: MapOptions(
+                      initialCenter: ctrl.pickupLatLng,
+                      initialZoom: 14.8,
+                      onTap: (activeRide != null || unpaidDone != null)
+                          ? null
+                          : (_, LatLng point) async {
+                              setState(() => _pickingOnMap = false);
+                              final label = await OsmService.reverseGeocode(
+                                point,
+                                googlePlacesApiKey: ctrl.googlePlacesApiKey,
+                              );
+                              await ctrl.setDropPlace(label, point);
+                            },
+                    ),
+                    children: [
+                      TileLayer(
                         urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                            'https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}',
+                        subdomains: const ['0', '1', '2', '3'],
+                        maxZoom: 20,
                         userAgentPackageName: 'in.goturant.passenger',
                       ),
-                    )
-                  else
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'in.goturant.passenger',
-                    ),
                   if (ctrl.captainApproachRoute.isNotEmpty)
                     PolylineLayer(
                       polylines: [
@@ -960,6 +980,8 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                   MarkerLayer(markers: markers),
                 ],
               ),
+              );
+            }),
 
               if (activeRide == null && unpaidDone == null)
                 Positioned(
@@ -1048,14 +1070,16 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                 right: 12,
                 child: Column(
                   children: [
-                    FloatingActionButton.small(
-                      heroTag: 'sos_fab',
-                      backgroundColor: AppTheme.dangerRed,
-                      foregroundColor: Colors.white,
-                      onPressed: _openSosSheet,
-                      child: const Icon(Icons.sos),
-                    ),
-                    const SizedBox(height: 8),
+                    if (activeRide?.status == 'started') ...[
+                      FloatingActionButton.small(
+                        heroTag: 'sos_fab',
+                        backgroundColor: AppTheme.dangerRed,
+                        foregroundColor: Colors.white,
+                        onPressed: _openSosSheet,
+                        child: const Icon(Icons.sos),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     FloatingActionButton.small(
                       heroTag: 'gps_fab',
                       backgroundColor:
@@ -1366,18 +1390,6 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                     onPressed: () => _openSavePlaceDialog('home', ctrl),
                   ),
                 ],
-                if (ctrl.aiAssistantEnabled) ...[
-                  const SizedBox(width: 8),
-                  ActionChip(
-                    avatar: const Icon(Icons.auto_awesome, size: 16, color: AppTheme.primaryYellow),
-                    backgroundColor: AppTheme.charcoal,
-                    label: const Text(
-                      'Ask GoTurant AI',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppTheme.primaryYellow),
-                    ),
-                    onPressed: () => PassengerAiAssistantSheet.open(context),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1520,16 +1532,12 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       const Text(
-                        'Save 35% with Shared E-Rickshaw • Instant OTP & SOS Safety',
+                        'Save 35% with Shared E-Rickshaw • Instant OTP & Verified Ride',
                         style:
                             TextStyle(fontSize: 12, color: AppTheme.mutedText),
                       ),
                     ],
                   ),
-                ),
-                IconButton(
-                  onPressed: _openSosSheet,
-                  icon: const Icon(Icons.sos, color: AppTheme.dangerRed),
                 ),
               ],
             ),
@@ -1917,27 +1925,40 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               if (ctrl.isParcelMode) ...[
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    color: ctrl.isDark
+                        ? AppTheme.darkCard
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: ctrl.isDark
+                          ? Colors.white12
+                          : const Color(0xFFE2E8F0),
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Parcel Receiver & Safety Details',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12.5,
+                          color: ctrl.isDark ? Colors.white : AppTheme.charcoal,
+                        ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(
                             child: TextField(
                               controller: _parcelRecvNameCtrl,
                               onChanged: (v) => ctrl.setParcelDetails(receiverName: v),
-                              decoration: const InputDecoration(hintText: 'Receiver Name *'),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: 'Receiver Name *',
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1948,6 +1969,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                               maxLength: 10,
                               onChanged: (v) => ctrl.setParcelDetails(receiverPhone: v),
                               decoration: const InputDecoration(
+                                isDense: true,
                                 hintText: 'Receiver Phone *',
                                 counterText: '',
                               ),
@@ -1955,45 +1977,86 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           SizedBox(
-                            width: 110,
-                            child: TextField(
-                              controller: _parcelWeightCtrl,
-                              keyboardType: TextInputType.number,
-                              onChanged: (v) => ctrl.setParcelDetails(
-                                  weightKg: double.tryParse(v) ?? 3.0),
-                              decoration: const InputDecoration(labelText: 'Weight (kg)'),
+                            width: 112,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Weight (kg)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: ctrl.isDark ? Colors.white70 : AppTheme.mutedText,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                TextField(
+                                  controller: _parcelWeightCtrl,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (v) => ctrl.setParcelDetails(
+                                      weightKg: double.tryParse(v) ?? 3.0),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    hintText: '3',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              value: ctrl.parcelPayer,
-                              items: const [
-                                DropdownMenuItem(value: 'sender', child: Text('Sender Pays')),
-                                DropdownMenuItem(value: 'receiver', child: Text('Receiver Pays')),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Who Pays',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: ctrl.isDark ? Colors.white70 : AppTheme.mutedText,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                DropdownButtonFormField<String>(
+                                  value: ctrl.parcelPayer,
+                                  isDense: true,
+                                  items: const [
+                                    DropdownMenuItem(value: 'sender', child: Text('Sender Pays')),
+                                    DropdownMenuItem(value: 'receiver', child: Text('Receiver Pays')),
+                                  ],
+                                  onChanged: (v) => ctrl.setParcelDetails(payer: v ?? 'sender'),
+                                  decoration: const InputDecoration(isDense: true),
+                                ),
                               ],
-                              onChanged: (v) => ctrl.setParcelDetails(payer: v ?? 'sender'),
-                              decoration: const InputDecoration(labelText: 'Who Pays'),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: _parcelDescCtrl,
                         onChanged: (v) => ctrl.setParcelDetails(description: v),
-                        decoration: const InputDecoration(hintText: 'Packet item (e.g. Clothes / Box / Docs)'),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: 'Packet item (e.g. Clothes / Box / Docs)',
+                        ),
                       ),
+                      const SizedBox(height: 4),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
-                        title: const Text(
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(
                           'I confirm parcel contains NO illegal, cash or hazardous items.',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: ctrl.isDark ? Colors.white70 : AppTheme.charcoal,
+                          ),
                         ),
                         value: _parcelSafeAck,
                         onChanged: (v) => setState(() => _parcelSafeAck = v ?? false),
@@ -2406,53 +2469,99 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          Row(
-            children: [
-              if (ride.paymentMethod == 'upi' && ride.paymentStatus != 'paid')
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.accentBlue,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () async {
-                      final err = await ctrl.createAndLaunchPaymentOrder(
-                        amount: ride.finalFare,
-                        purpose: ride.isParcel ? 'parcel_payment' : 'ride_payment',
-                        rideId: ride.id,
-                      );
-                      if (err != null && mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(err)));
-                      }
-                    },
-                    icon: const Icon(Icons.qr_code_2),
-                    label: Text('Pay ₹${ride.finalFare}'),
+          if (ride.status != 'searching' &&
+              ride.paymentMethod == 'upi' &&
+              ride.paymentStatus != 'paid') ...[
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accentBlue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-              if (ride.paymentMethod == 'upi' && ride.paymentStatus != 'paid') const SizedBox(width: 6),
-              OutlinedButton.icon(
-                onPressed: ctrl.shareLiveLocationOnWhatsApp,
-                icon: const Icon(Icons.share, size: 16, color: AppTheme.ecoGreen),
-                label: const Text('Track'),
-              ),
-              const SizedBox(width: 6),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.dangerRed),
-                onPressed: _openSosSheet,
-                icon: const Icon(Icons.sos),
-                label: const Text('SOS'),
-              ),
-              if (ride.status != 'started') ...[
-                const SizedBox(width: 6),
-                OutlinedButton(
-                  onPressed: ctrl.cancelActiveRide,
-                  child: const Text('Cancel'),
+                onPressed: () async {
+                  final res = await ctrl.createOnlinePaymentOrder(
+                    amount: ride.finalFare,
+                    purpose: ride.isParcel ? 'parcel_payment' : 'ride_payment',
+                    rideId: ride.id,
+                  );
+                  if (res.error != null) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(res.error!)));
+                    }
+                    return;
+                  }
+                  if (res.paymentUrl != null && mounted) {
+                    await InAppPaymentScreen.open(
+                      context,
+                      paymentUrl: res.paymentUrl!,
+                      title: 'Pay ₹${ride.finalFare}',
+                    );
+                    if (mounted) {
+                      final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(ok
+                                ? 'Payment verified! Paid successfully.'
+                                : 'Checking payment status — tap Verify again if needed.'),
+                          ),
+                        );
+                      }
+                    }
+                  }
+                },
+                icon: const Icon(Icons.qr_code_2),
+                label: Text(
+                  'Pay ₹${ride.finalFare} Online (In-App)',
+                  style: const TextStyle(fontWeight: FontWeight.w900),
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (ride.status == 'started' || ride.status != 'started')
+            Row(
+              children: [
+                if (ride.status == 'started') ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: ctrl.shareLiveLocationOnWhatsApp,
+                      icon: const Icon(Icons.share,
+                          size: 16, color: AppTheme.ecoGreen),
+                      label: const Text('Track Live'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.dangerRed),
+                      onPressed: _openSosSheet,
+                      icon: const Icon(Icons.sos),
+                      label: const Text('SOS'),
+                    ),
+                  ),
+                ],
+                if (ride.status != 'started')
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.dangerRed,
+                        side: const BorderSide(color: AppTheme.dangerRed),
+                      ),
+                      onPressed: ctrl.cancelActiveRide,
+                      icon: const Icon(Icons.close, size: 17),
+                      label: const Text('Cancel Ride'),
+                    ),
+                  ),
               ],
-            ],
-          ),
+            ),
           if (ride.assignedCaptain != null) ...[
             const SizedBox(height: 12),
             const Text('Quick Chat with Captain',
@@ -2535,14 +2644,34 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: () async {
-                    final err = await ctrl.createAndLaunchPaymentOrder(
+                    final res = await ctrl.createOnlinePaymentOrder(
                       amount: ride.finalFare,
                       purpose: ride.isParcel ? 'parcel_payment' : 'ride_payment',
                       rideId: ride.id,
                     );
-                    if (err != null && mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text(err)));
+                    if (res.error != null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(res.error!)));
+                      }
+                      return;
+                    }
+                    if (res.paymentUrl != null && mounted) {
+                      await InAppPaymentScreen.open(
+                        context,
+                        paymentUrl: res.paymentUrl!,
+                        title: 'Pay ₹${ride.finalFare}',
+                      );
+                      if (mounted) {
+                        final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
+                        if (mounted && ok) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Payment Verified! Thank you for riding GoTurant.'),
+                            ),
+                          );
+                        }
+                      }
                     }
                   },
                   icon: const Icon(Icons.qr_code_scanner),
