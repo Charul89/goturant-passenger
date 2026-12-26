@@ -220,6 +220,13 @@ class PassengerProfile {
   final double rating;
   final String referralCode;
   final int coins;
+  final Map<String, dynamic>? savedHome;
+  final Map<String, dynamic>? savedWork;
+  final String stateName;
+  final String district;
+  final String city;
+  final String villageArea;
+  final String pincode;
 
   const PassengerProfile({
     required this.id,
@@ -232,6 +239,13 @@ class PassengerProfile {
     required this.rating,
     required this.referralCode,
     required this.coins,
+    this.savedHome,
+    this.savedWork,
+    this.stateName = '',
+    this.district = '',
+    this.city = '',
+    this.villageArea = '',
+    this.pincode = '',
   });
 
   factory PassengerProfile.fromJson(Map<String, dynamic> json) {
@@ -246,6 +260,17 @@ class PassengerProfile {
       rating: (json['rating'] as num? ?? 5.0).toDouble(),
       referralCode: (json['referral_code'] ?? 'GT50').toString(),
       coins: (json['coins'] as num? ?? 0).toInt(),
+      savedHome: json['saved_home'] is Map
+          ? Map<String, dynamic>.from(json['saved_home'] as Map)
+          : null,
+      savedWork: json['saved_work'] is Map
+          ? Map<String, dynamic>.from(json['saved_work'] as Map)
+          : null,
+      stateName: (json['state'] ?? '').toString(),
+      district: (json['district'] ?? '').toString(),
+      city: (json['city'] ?? '').toString(),
+      villageArea: (json['village_area'] ?? '').toString(),
+      pincode: (json['pincode'] ?? '').toString(),
     );
   }
 }

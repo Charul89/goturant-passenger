@@ -1,5 +1,6 @@
 package `in`.goturant.goturant_passenger
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -118,6 +119,31 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                         startActivity(i)
                     }
+                    result.success(true)
+                }
+                "canUseFullScreenIntent" -> {
+                    val ok = if (Build.VERSION.SDK_INT >= 34) {
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        nm.canUseFullScreenIntent()
+                    } else true
+                    result.success(ok)
+                }
+                "openFullScreenIntentSettings" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            val i = Intent(
+                                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                Uri.parse("package:$packageName")
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            startActivity(i)
+                        } else {
+                            val i = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            startActivity(i)
+                        }
+                    } catch (_: Exception) {}
                     result.success(true)
                 }
                 "startBackgroundMonitor" -> {

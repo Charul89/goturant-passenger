@@ -8,6 +8,7 @@ import '../models/passenger_models.dart';
 import '../services/native_bridge_service.dart';
 import '../services/osm_service.dart';
 import '../state/passenger_controller.dart';
+import '../widgets/ai_assistant_sheet.dart';
 import '../widgets/vehicle_art.dart';
 import 'place_search_screen.dart';
 
@@ -35,6 +36,244 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   final _reviewCtrl = TextEditingController();
   String _lastUnavailablePromptKey = '';
   bool _showingSearchExpiredDialog = false;
+  String _shownCaptainConfirmRideId = '';
+  bool _canFullScreen = true;
+
+  void _maybeShowCaptainConfirmDialog(PassengerController ctrl) {
+    final ride = ctrl.activeRide;
+    if (ride == null ||
+        ride.status != 'accepted' ||
+        ride.passengerConfirmed ||
+        ride.assignedCaptain == null) {
+      _shownCaptainConfirmRideId = '';
+      return;
+    }
+    if (ride.id == _shownCaptainConfirmRideId) return;
+    _shownCaptainConfirmRideId = ride.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => Consumer<PassengerController>(
+          builder: (_, liveCtrl, __) {
+            final r = liveCtrl.activeRide;
+            if (r == null ||
+                r.id != ride.id ||
+                r.status != 'accepted' ||
+                r.passengerConfirmed ||
+                r.assignedCaptain == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (ctx.mounted && Navigator.of(ctx).canPop()) {
+                  Navigator.of(ctx).pop();
+                }
+              });
+            }
+            final cap = r?.assignedCaptain ?? ride.assignedCaptain!;
+            return AlertDialog(
+              backgroundColor: const Color(0xFF18181B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22),
+                side: const BorderSide(color: AppTheme.primaryYellow, width: 2),
+              ),
+              title: Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: AppTheme.primaryYellow,
+                    child: Icon(Icons.notifications_active, color: AppTheme.charcoal),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'CAPTAIN FOUND!',
+                          style: TextStyle(
+                            color: AppTheme.primaryYellow,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          cap.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppTheme.dangerRed,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '00:${liveCtrl.confirmSecondsLeft.toString().padLeft(2, '0')}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${cap.vehicleModel} • ${cap.vehicleNumber}',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${liveCtrl.captainDistanceKm} km away (~${liveCtrl.captainEtaFormatted}) • Fare ₹${r?.finalFare ?? ride.finalFare}',
+                    style: const TextStyle(color: Color(0xFF86EFAC), fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Confirm now to lock your pickup OTP and prevent auto-cancellation.',
+                    style: TextStyle(color: Color(0xFFD4D4D8), fontSize: 12),
+                  ),
+                ],
+              ),
+              actions: [
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFFCA5A5),
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
+                  ),
+                  onPressed: () {
+                    liveCtrl.cancelActiveRide();
+                    if (ctx.mounted && Navigator.of(ctx).canPop()) {
+                      Navigator.of(ctx).pop();
+                    }
+                  },
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.ecoGreen,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    await liveCtrl.confirmAcceptedRide();
+                    if (ctx.mounted && Navigator.of(ctx).canPop()) {
+                      Navigator.of(ctx).pop();
+                    }
+                  },
+                  child: const Text(
+                    'Confirm Ride',
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    });
+  }
+
+  void _openSavePlaceDialog(String initialSlot, PassengerController ctrl) {
+    String slot = initialSlot;
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Saved Places (1-Tap Drop)',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Home'),
+                    selected: slot == 'home',
+                    onSelected: (_) => setModal(() => slot = 'home'),
+                  ),
+                  const SizedBox(width: 6),
+                  ChoiceChip(
+                    label: const Text('Work'),
+                    selected: slot == 'work',
+                    onSelected: (_) => setModal(() => slot = 'work'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(
+                  backgroundColor: AppTheme.primaryYellow,
+                  child: Icon(Icons.my_location, color: AppTheme.charcoal),
+                ),
+                title: Text('Use Current Location (${ctrl.pickupName})', maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await ctrl.savePlaceLabel(
+                    slot,
+                    SavedPlace(
+                      name: ctrl.pickupName,
+                      area: ctrl.pickupName,
+                      lat: ctrl.pickupLatLng.latitude,
+                      lng: ctrl.pickupLatLng.longitude,
+                    ),
+                  );
+                },
+              ),
+              if (ctrl.dropLatLng != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.place, color: AppTheme.ecoGreen),
+                  title: Text('Use Selected Drop (${ctrl.dropName})', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await ctrl.savePlaceLabel(
+                      slot,
+                      SavedPlace(
+                        name: ctrl.dropName,
+                        area: ctrl.dropName,
+                        lat: ctrl.dropLatLng!.latitude,
+                        lng: ctrl.dropLatLng!.longitude,
+                      ),
+                    );
+                  },
+                ),
+              for (final rec in ctrl.recentPlaces.take(3))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.history),
+                  title: Text(rec.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(rec.area, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await ctrl.savePlaceLabel(slot, rec);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _showSearchExpiredDialog(
     PassengerController ctrl,
@@ -100,7 +339,13 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkOverlayPermission());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _checkOverlayPermission();
+      final fs = await NativeBridgeService.canUseFullScreenIntent();
+      if (mounted && !fs) {
+        setState(() => _canFullScreen = fs);
+      }
+    });
   }
 
   void _showServiceUnavailableDialog() {
@@ -550,6 +795,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
     final lang = ctrl.language;
     final activeRide = ctrl.activeRide;
     final unpaidDone = ctrl.pendingPaymentCompletedRide;
+    _maybeShowCaptainConfirmDialog(ctrl);
 
     final expiredPrompt = ctrl.searchExpiredPrompt;
     if (expiredPrompt != null && !_showingSearchExpiredDialog) {
@@ -835,12 +1081,63 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
 
   Widget _buildRapidoDashboard(PassengerController ctrl, AppLanguage lang) {
     final lastRecent = ctrl.recentPlaces.isNotEmpty ? ctrl.recentPlaces.first : null;
+    final pickupBan = ctrl.activePickupBanReason;
 
     return RefreshIndicator(
       onRefresh: ctrl.loadDashboardData,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (!_canFullScreen) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.primaryYellowDark),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.notifications_active_outlined, color: Color(0xFFB45309)),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Enable Full-Screen Ride Alerts so Captain-Found call popups appear when phone is locked.',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF78350F)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => NativeBridgeService.openFullScreenIntentSettings(),
+                    child: const Text('Enable'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (pickupBan != null) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.dangerRed),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.gpp_bad_outlined, color: AppTheme.dangerRed),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Area Service Suspended: $pickupBan',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF991B1B)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (ctrl.gpsDisabled) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -999,6 +1296,73 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
             ),
           ),
           const SizedBox(height: 16),
+
+          // Saved Home & Work + Ask GoTurant AI Row
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.home_outlined, size: 17, color: AppTheme.charcoal),
+                  backgroundColor: ctrl.savedHome != null
+                      ? AppTheme.primaryYellow.withAlpha(70)
+                      : null,
+                  label: Text(
+                    ctrl.savedHome != null ? 'Home • 1-Tap' : 'Set Home',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  onPressed: () {
+                    final home = ctrl.savedHome;
+                    if (home != null) {
+                      ctrl.setDropPlace(home.name, home.point, area: home.area);
+                    } else {
+                      _openSavePlaceDialog('home', ctrl);
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  avatar: const Icon(Icons.work_outline, size: 17, color: AppTheme.charcoal),
+                  backgroundColor: ctrl.savedWork != null
+                      ? AppTheme.accentBlue.withAlpha(35)
+                      : null,
+                  label: Text(
+                    ctrl.savedWork != null ? 'Work • 1-Tap' : 'Set Work',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  onPressed: () {
+                    final work = ctrl.savedWork;
+                    if (work != null) {
+                      ctrl.setDropPlace(work.name, work.point, area: work.area);
+                    } else {
+                      _openSavePlaceDialog('work', ctrl);
+                    }
+                  },
+                ),
+                if (ctrl.savedHome != null || ctrl.savedWork != null) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Edit Home/Work',
+                    icon: const Icon(Icons.edit_location_alt_outlined, size: 19),
+                    onPressed: () => _openSavePlaceDialog('home', ctrl),
+                  ),
+                ],
+                if (ctrl.aiAssistantEnabled) ...[
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.auto_awesome, size: 16, color: AppTheme.primaryYellow),
+                    backgroundColor: AppTheme.charcoal,
+                    label: const Text(
+                      'Ask GoTurant AI',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppTheme.primaryYellow),
+                    ),
+                    onPressed: () => PassengerAiAssistantSheet.open(context),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
 
           // Daily Commute 1-Tap Repeat Card (GoTurant signature!)
           if (lastRecent != null) ...[
@@ -1228,6 +1592,25 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
 
     return Column(
       children: [
+        if (ctrl.activeRouteBanReason != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.dangerRed),
+            ),
+            child: Text(
+              'Service Restricted Here: ${ctrl.activeRouteBanReason}',
+              style: const TextStyle(
+                color: Color(0xFF991B1B),
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
           child: Row(

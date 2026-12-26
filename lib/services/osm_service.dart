@@ -435,4 +435,62 @@ class OsmService {
     final double dist = r * c;
     return dist < 0.1 ? 0.1 : double.parse(dist.toStringAsFixed(1));
   }
+
+  /// Reverse-geocodes GPS into structured India region fields (State, District, City, Village, Pincode).
+  static Future<Map<String, String>> reverseGeocodeDetails(LatLng point) async {
+    final fallback = <String, String>{
+      'address': '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
+      'state': '',
+      'district': '',
+      'city': '',
+      'villageArea': '',
+      'pincode': '',
+    };
+    try {
+      final url = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse?format=jsonv2'
+        '&lat=${point.latitude}&lon=${point.longitude}&addressdetails=1',
+      );
+      final res = await http.get(url, headers: {
+        'User-Agent': 'GoTurantPassengerApp/2.0.9',
+      }).timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return fallback;
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final addr = data['address'] is Map
+          ? Map<String, dynamic>.from(data['address'] as Map)
+          : <String, dynamic>{};
+      final village = (addr['village'] ??
+              addr['hamlet'] ??
+              addr['suburb'] ??
+              addr['neighbourhood'] ??
+              addr['town'] ??
+              '')
+          .toString()
+          .trim();
+      final city = (addr['city'] ??
+              addr['town'] ??
+              addr['municipality'] ??
+              addr['state_district'] ??
+              addr['county'] ??
+              village)
+          .toString()
+          .trim();
+      final district = (addr['state_district'] ?? addr['county'] ?? city)
+          .toString()
+          .trim();
+      final state = (addr['state'] ?? '').toString().trim();
+      final pincode = (addr['postcode'] ?? '').toString().trim();
+      final displayName = (data['display_name'] ?? fallback['address']).toString();
+      return {
+        'address': displayName,
+        'state': state,
+        'district': district,
+        'city': city,
+        'villageArea': village,
+        'pincode': pincode,
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
 }

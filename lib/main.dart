@@ -11,6 +11,7 @@ import 'screens/services_pass_screen.dart';
 import 'screens/wallet_screen.dart';
 import 'services/native_bridge_service.dart';
 import 'state/passenger_controller.dart';
+import 'widgets/ai_assistant_sheet.dart';
 import 'widgets/ota_update_dialog.dart';
 import 'widgets/vehicle_art.dart';
 
@@ -65,7 +66,15 @@ class _PassengerGateState extends State<_PassengerGate> with WidgetsBindingObser
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final isFg = state == AppLifecycleState.resumed;
-    NativeBridgeService.setAppInForeground(isFg);
+    if (isFg) {
+      try {
+        context.read<PassengerController>().onAppResumed();
+      } catch (_) {
+        NativeBridgeService.setAppInForeground(true);
+      }
+    } else {
+      NativeBridgeService.setAppInForeground(false);
+    }
   }
 
   @override
@@ -139,6 +148,15 @@ class _PassengerGateState extends State<_PassengerGate> with WidgetsBindingObser
           ],
         ),
         actions: [
+          if (ctrl.aiAssistantEnabled)
+            IconButton(
+              onPressed: () => PassengerAiAssistantSheet.open(context),
+              tooltip: 'GoTurant AI Assistant',
+              icon: Icon(
+                Icons.auto_awesome,
+                color: ctrl.isDark ? AppTheme.primaryYellow : AppTheme.charcoal,
+              ),
+            ),
           IconButton(
             onPressed: ctrl.toggleTheme,
             tooltip: ctrl.isDark ? 'White Mode' : 'Dark Mode',

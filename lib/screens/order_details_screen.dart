@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/theme/app_theme.dart';
 import '../state/passenger_controller.dart';
 import '../widgets/help_pill_button.dart';
@@ -227,6 +230,64 @@ class OrderDetailsScreen extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final receipt = [
+                      'GoTurant Trip Receipt',
+                      'Order: #$rideCode ($catLabel ${isParcel ? 'Parcel' : 'Ride'})',
+                      'Date: $dtLabel',
+                      'Status: $statusCap',
+                      'From: ${ride['pickup_name'] ?? ''}',
+                      'To: ${ride['drop_name'] ?? ''}',
+                      'Distance: ${km.toStringAsFixed(2)} km',
+                      'Total Fare: ₹$fare ($pm - $ps)',
+                      'Zero Surge • Support: ${ctrl.supportPhone}',
+                    ].join('\n');
+                    Clipboard.setData(ClipboardData(text: receipt));
+                    final wa = Uri.parse(
+                        'https://wa.me/?text=${Uri.encodeComponent(receipt)}');
+                    launchUrl(wa, mode: LaunchMode.externalApplication);
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Share Receipt'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (ride['pickup_lat'] != null &&
+                  ride['pickup_lng'] != null &&
+                  ride['drop_lat'] != null &&
+                  ride['drop_lng'] != null)
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      await ctrl.setPickupPlace(
+                        (ride['pickup_name'] ?? 'Pickup').toString(),
+                        LatLng(
+                          (ride['pickup_lat'] as num).toDouble(),
+                          (ride['pickup_lng'] as num).toDouble(),
+                        ),
+                      );
+                      await ctrl.setDropPlace(
+                        (ride['drop_name'] ?? 'Drop').toString(),
+                        LatLng(
+                          (ride['drop_lat'] as num).toDouble(),
+                          (ride['drop_lng'] as num).toDouble(),
+                        ),
+                      );
+                      if (context.mounted) {
+                        Navigator.of(context).popUntil((r) => r.isFirst);
+                      }
+                    },
+                    icon: const Icon(Icons.repeat),
+                    label: const Text('Rebook Trip'),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );

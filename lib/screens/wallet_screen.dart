@@ -17,6 +17,23 @@ class _WalletScreenState extends State<WalletScreen> {
   bool _verifying = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final credited =
+          await context.read<PassengerController>().autoVerifyPendingPayments();
+      if (credited > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Payment verified automatically! Wallet balance credited.'),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _customAmountCtrl.dispose();
     super.dispose();
@@ -48,7 +65,9 @@ class _WalletScreenState extends State<WalletScreen> {
 
   Future<void> _verifyLastOrder() async {
     setState(() => _verifying = true);
-    final paid = await context.read<PassengerController>().verifyPaymentOrder();
+    final ctrl = context.read<PassengerController>();
+    final credited = await ctrl.autoVerifyPendingPayments();
+    final paid = credited > 0 || await ctrl.verifyPaymentOrder();
     if (!mounted) return;
     setState(() => _verifying = false);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -183,7 +202,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     style: TextStyle(color: Colors.amberAccent, fontSize: 11),
                   ),
                 ],
-                if (ctrl.lastPaymentOrderRef.isNotEmpty) ...[
+                if (ctrl.lastPaymentOrderRef.isNotEmpty || ctrl.pendingOnlinePayments.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
@@ -196,7 +215,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       icon: const Icon(Icons.verified_outlined, size: 17),
                       label: Text(_verifying
                           ? 'Checking Status...'
-                          : 'Verify Latest Payment Status'),
+                          : 'Verify Latest Payment Status (${ctrl.pendingOnlinePayments.isNotEmpty ? ctrl.pendingOnlinePayments.length : 1})'),
                     ),
                   ),
                 ],

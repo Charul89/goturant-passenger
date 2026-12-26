@@ -70,6 +70,20 @@ class NativeBridgeService {
     } catch (_) {}
   }
 
+  static Future<bool> canUseFullScreenIntent() async {
+    try {
+      return await _channel.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openFullScreenIntentSettings() async {
+    try {
+      await _channel.invokeMethod('openFullScreenIntentSettings');
+    } catch (_) {}
+  }
+
   static Future<void> startBackgroundMonitor({
     required String supabaseUrl,
     required String supabaseKey,

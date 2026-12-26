@@ -153,6 +153,12 @@ class PassengerController extends ChangeNotifier {
   String _parcelPayer = 'sender';
   String _lastPaymentOrderRef = '';
   String _lastBroadcastIso = '';
+  bool _aiAssistantEnabled = true;
+  bool _autoVerifyingPayment = false;
+  List<Map<String, dynamic>> _serviceRegions = [];
+  List<Map<String, dynamic>> _pendingOnlinePayments = [];
+  Map<String, String> _pickupGeoDetails = {};
+  Map<String, String> _dropGeoDetails = {};
   Map<VehicleCategory, PricingRule> _pricing = {};
   List<FreeCaptainMarker> _freeCaptains = [];
   LiveRide? _activeRide;
@@ -235,6 +241,36 @@ class PassengerController extends ChangeNotifier {
   String get parcelDescription => _parcelDescription;
   String get parcelPayer => _parcelPayer;
   String get lastPaymentOrderRef => _lastPaymentOrderRef;
+  bool get aiAssistantEnabled => _aiAssistantEnabled;
+  List<Map<String, dynamic>> get serviceRegions => _serviceRegions;
+  List<Map<String, dynamic>> get pendingOnlinePayments => _pendingOnlinePayments;
+  SavedPlace? get savedHome {
+    final m = _profile?.savedHome;
+    if (m == null || m['lat'] == null || m['lng'] == null) return null;
+    return SavedPlace.fromJson(m);
+  }
+  SavedPlace? get savedWork {
+    final m = _profile?.savedWork;
+    if (m == null || m['lat'] == null || m['lng'] == null) return null;
+    return SavedPlace.fromJson(m);
+  }
+  String? get activePickupBanReason => checkLocationRestriction(
+        _pickupLatLng.latitude,
+        _pickupLatLng.longitude,
+        geoDetails: _pickupGeoDetails,
+      );
+  String? get activeRouteBanReason {
+    final pBan = activePickupBanReason;
+    if (pBan != null) return pBan;
+    if (_dropLatLng != null) {
+      return checkLocationRestriction(
+        _dropLatLng!.latitude,
+        _dropLatLng!.longitude,
+        geoDetails: _dropGeoDetails,
+      );
+    }
+    return null;
+  }
   SupabaseClient get dbClient => _db;
 
   void dismissOtaForSession() {
@@ -332,6 +368,7 @@ class PassengerController extends ChangeNotifier {
       final savedLang = prefs.getString('lang');
       if (savedLang == 'hi') _language = AppLanguage.hi;
       _isDark = prefs.getBool('pass_dark') ?? false;
+      _lastPaymentOrderRef = prefs.getString('pass_last_order_ref') ?? '';
 
       _loadSavedPlacesFromPrefs(prefs);
 
@@ -354,6 +391,7 @@ class PassengerController extends ChangeNotifier {
           if (existing != null) {
             _profile = PassengerProfile.fromJson(existing);
             unawaited(loadDashboardData());
+            unawaited(autoVerifyPendingPayments());
           }
         }
         if (_profile == null && _db.auth.currentSession != null) {
@@ -977,6 +1015,7 @@ class PassengerController extends ChangeNotifier {
       );
       await _recomputeRoute();
       _ensureGpsStream();
+      unawaited(_syncPickupGeoDetails());
       notifyListeners();
     } catch (_) {
       if (!hasAnchor) {
@@ -991,6 +1030,7 @@ class PassengerController extends ChangeNotifier {
     _pickupName = name;
     _pickupLatLng = point;
     await addRecentPlace(name, area.isEmpty ? name : area, point);
+    unawaited(_syncPickupGeoDetails());
     await _recomputeRoute();
     notifyListeners();
   }
@@ -1000,6 +1040,7 @@ class PassengerController extends ChangeNotifier {
     _dropName = name;
     _dropLatLng = point;
     await addRecentPlace(name, area.isEmpty ? name : area, point);
+    unawaited(_syncDropGeoDetails(point));
     await _recomputeRoute();
     notifyListeners();
   }
@@ -1007,9 +1048,98 @@ class PassengerController extends ChangeNotifier {
   void clearDropPlace() {
     _dropLatLng = null;
     _dropName = '';
+    _dropGeoDetails = {};
     _routePoints = [];
     _distanceKm = 0.0;
     notifyListeners();
+  }
+
+  Future<void> _syncPickupGeoDetails() async {
+    try {
+      final geo = await OsmService.reverseGeocodeDetails(_pickupLatLng);
+      _pickupGeoDetails = geo;
+      if (_profile != null &&
+          ((geo['state'] ?? '').isNotEmpty || (geo['city'] ?? '').isNotEmpty)) {
+        unawaited(_db.from('profiles').update({
+          if ((geo['state'] ?? '').isNotEmpty) 'state': geo['state'],
+          if ((geo['district'] ?? '').isNotEmpty) 'district': geo['district'],
+          if ((geo['city'] ?? '').isNotEmpty) 'city': geo['city'],
+          if ((geo['villageArea'] ?? '').isNotEmpty) 'village_area': geo['villageArea'],
+          if ((geo['pincode'] ?? '').isNotEmpty) 'pincode': geo['pincode'],
+        }).eq('id', _profile!.id));
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _syncDropGeoDetails(LatLng pt) async {
+    try {
+      _dropGeoDetails = await OsmService.reverseGeocodeDetails(pt);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> savePlaceLabel(String slot, SavedPlace place) async {
+    if (_profile == null) return;
+    final col = slot == 'work' ? 'saved_work' : 'saved_home';
+    try {
+      final updated = await _db
+          .from('profiles')
+          .update({col: place.toJson()})
+          .eq('id', _profile!.id)
+          .select()
+          .single();
+      _profile = PassengerProfile.fromJson(updated);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  String? checkLocationRestriction(
+    double lat,
+    double lng, {
+    Map<String, String>? geoDetails,
+  }) {
+    final g = geoDetails ?? const <String, String>{};
+    final state = (g['state'] ?? '').trim().toLowerCase();
+    final district = (g['district'] ?? '').trim().toLowerCase();
+    final city = (g['city'] ?? '').trim().toLowerCase();
+    final village = (g['villageArea'] ?? '').trim().toLowerCase();
+    final pincode = (g['pincode'] ?? '').trim().toLowerCase();
+
+    for (final rule in _serviceRegions) {
+      if (rule['active'] == false || rule['is_allowed'] != false) continue;
+      final appliesTo = (rule['applies_to'] ?? 'all').toString().toLowerCase();
+      if (appliesTo != 'all' && appliesTo != 'passenger') continue;
+
+      final rLat = (rule['lat'] as num?)?.toDouble();
+      final rLng = (rule['lng'] as num?)?.toDouble();
+      final rKm = (rule['radius_km'] as num?)?.toDouble();
+      bool matched = false;
+      if (rLat != null && rLng != null && rKm != null && rKm > 0) {
+        if (OsmService.haversineKm(LatLng(lat, lng), LatLng(rLat, rLng)) <= rKm) {
+          matched = true;
+        }
+      }
+      final rPin = (rule['pincode'] ?? '').toString().trim().toLowerCase();
+      final rVil = (rule['village_area'] ?? '').toString().trim().toLowerCase();
+      final rCity = (rule['city'] ?? '').toString().trim().toLowerCase();
+      final rDist = (rule['district'] ?? '').toString().trim().toLowerCase();
+      final rState = (rule['state'] ?? '').toString().trim().toLowerCase();
+
+      if (!matched && rPin.isNotEmpty && pincode == rPin) matched = true;
+      if (!matched && rVil.isNotEmpty && (village == rVil || village.contains(rVil))) matched = true;
+      if (!matched && rCity.isNotEmpty && (city == rCity || village == rCity || district == rCity)) matched = true;
+      if (!matched && rDist.isNotEmpty && district == rDist) matched = true;
+      if (!matched && rState.isNotEmpty && state == rState) matched = true;
+
+      if (matched) {
+        final reason = (rule['ban_reason'] ?? '').toString().trim();
+        return reason.isNotEmpty
+            ? reason
+            : 'Service is temporarily suspended in this location.';
+      }
+    }
+    return null;
   }
 
   Future<void> _recomputeRoute() async {
@@ -1069,7 +1199,15 @@ class PassengerController extends ChangeNotifier {
       _maxSurgeMultiplier =
           (settings['max_surge_multiplier'] as num? ?? 1.5).toDouble();
       _mapplsEnabled = settings['mappls_enabled'] == true;
+      _aiAssistantEnabled = settings['ai_assistant_enabled'] != false;
     }
+    try {
+      final regRows = await _db
+          .from('service_regions')
+          .select()
+          .eq('active', true);
+      _serviceRegions = List<Map<String, dynamic>>.from(regRows as List);
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -1253,6 +1391,16 @@ class PassengerController extends ChangeNotifier {
   Future<String?> bookRide({bool parcelSafetyConfirmed = false}) async {
     if (_profile == null) return 'Please login first.';
     if (_dropLatLng == null) return 'Please select a drop location.';
+    if (_pickupGeoDetails.isEmpty) {
+      await _syncPickupGeoDetails();
+    }
+    if (_dropGeoDetails.isEmpty) {
+      await _syncDropGeoDetails(_dropLatLng!);
+    }
+    final banReason = activeRouteBanReason;
+    if (banReason != null) {
+      return 'Service unavailable in this area: $banReason';
+    }
     final rule = _pricing[_selectedCategory];
     if (rule == null) return 'Pricing rules not loaded from server.';
 
@@ -1704,6 +1852,8 @@ class PassengerController extends ChangeNotifier {
       final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
       if (map != null && map['ok'] == true && map['payment_url'] != null) {
         _lastPaymentOrderRef = (map['order_ref'] ?? '').toString();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('pass_last_order_ref', _lastPaymentOrderRef);
         notifyListeners();
         final uri = Uri.tryParse(map['payment_url'].toString());
         if (uri != null) {
@@ -1740,6 +1890,11 @@ class PassengerController extends ChangeNotifier {
       final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
       final paid = map?['paid'] == true;
       if (paid) {
+        if (ref == _lastPaymentOrderRef) {
+          _lastPaymentOrderRef = '';
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('pass_last_order_ref');
+        }
         _pendingPaymentCompletedRide = null;
         await refreshActiveRide();
         await refreshHistoryAndWallet();
@@ -1747,6 +1902,58 @@ class PassengerController extends ChangeNotifier {
       return paid;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<int> autoVerifyPendingPayments() async {
+    if (_profile == null || !_backendConfigured || _autoVerifyingPayment) return 0;
+    _autoVerifyingPayment = true;
+    int credited = 0;
+    try {
+      await refreshHistoryAndWallet();
+      final refs = <String>{};
+      if (_lastPaymentOrderRef.isNotEmpty) refs.add(_lastPaymentOrderRef);
+      for (final tx in _pendingOnlinePayments) {
+        final ref = (tx['order_ref'] ?? '').toString().trim();
+        if (ref.isNotEmpty) refs.add(ref);
+      }
+      for (final ref in refs.take(4)) {
+        final paid = await verifyPaymentOrder(orderRef: ref);
+        if (paid) credited++;
+      }
+    } finally {
+      _autoVerifyingPayment = false;
+    }
+    return credited;
+  }
+
+  Future<void> onAppResumed() async {
+    await NativeBridgeService.setAppInForeground(true);
+    if (_profile == null || !_backendConfigured) return;
+    await refreshActiveRide();
+    await autoVerifyPendingPayments();
+  }
+
+  Future<String> askAiAssistant(String message) async {
+    if (_profile == null) return 'Please login first to use GoTurant AI.';
+    try {
+      final res = await _db.functions.invoke('ai-assistant', body: {
+        'role': 'passenger',
+        'message': message,
+        'profile_id': _profile!.id,
+        'lat': _pickupLatLng.latitude,
+        'lng': _pickupLatLng.longitude,
+        'city': _pickupGeoDetails['city'] ?? _profile!.city,
+      });
+      final map = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
+      final reply = (map?['reply'] ?? '').toString().trim();
+      if (map?['wallet_synced'] == true) {
+        unawaited(refreshHistoryAndWallet());
+      }
+      if (reply.isNotEmpty) return reply;
+      return 'Could not get a response right now. Please try again.';
+    } catch (_) {
+      return 'Network busy. Please check internet connection and retry.';
     }
   }
 
@@ -1951,6 +2158,19 @@ class PassengerController extends ChangeNotifier {
           .order('created_at', ascending: false)
           .limit(15);
       _topupRequests = List<Map<String, dynamic>>.from(topups as List);
+    } catch (_) {}
+
+    try {
+      final since = DateTime.now().subtract(const Duration(hours: 24)).toIso8601String();
+      final pendingTx = await _db
+          .from('payment_transactions')
+          .select()
+          .eq('profile_id', _profile!.id)
+          .eq('status', 'created')
+          .gte('created_at', since)
+          .order('created_at', ascending: false)
+          .limit(5);
+      _pendingOnlinePayments = List<Map<String, dynamic>>.from(pendingTx as List);
     } catch (_) {}
 
     final tix = await _db

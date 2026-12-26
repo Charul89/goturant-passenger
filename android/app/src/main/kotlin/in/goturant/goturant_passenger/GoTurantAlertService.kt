@@ -248,6 +248,7 @@ class GoTurantAlertService : Service() {
             .setAutoCancel(true)
             .setTimeoutAfter(25000L)
             .setContentIntent(openPi)
+            .setFullScreenIntent(openPi, true)
 
         if (isCaptain) {
             val rejectIntent = Intent(this, GoTurantAlertService::class.java).apply {
