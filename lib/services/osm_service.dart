@@ -100,17 +100,18 @@ class OsmService {
       }
     }
 
-    // 4. Photon OpenStreetMap Search biased near user's coordinates
-    if (combined.length < 6) {
+    // 4 & 5. Run Pincode lookup (if 6 digits) + Photon + Nominatim Bounded in parallel (fast!)
+    final isSixDigitPin = RegExp(r'^\d{6}$').hasMatch(clean);
+    Future<List<OsmPlaceResult>> fetchPhoton() async {
+      final List<OsmPlaceResult> list = [];
       try {
         final photonUri = Uri.https('photon.komoot.io', '/api/', {
           'q': clean,
           'lat': near.latitude.toString(),
           'lon': near.longitude.toString(),
-          'zoom': '14',
           'limit': '8',
         });
-        final pRes = await http.get(photonUri, headers: _headers).timeout(const Duration(seconds: 7));
+        final pRes = await http.get(photonUri, headers: _headers).timeout(const Duration(seconds: 5));
         if (pRes.statusCode == 200) {
           final jsonMap = jsonDecode(pRes.body) as Map<String, dynamic>;
           final features = (jsonMap['features'] as List<dynamic>? ?? []);
@@ -129,29 +130,65 @@ class OsmService {
               props['state'],
             ].where((e) => e != null && e.toString().trim().isNotEmpty).map((e) => e.toString()).toList();
             final pt = LatLng(lat, lng);
-            if (!combined.any((e) => haversineKm(e.point, pt) < 0.2 && e.name == name)) {
-              combined.add(OsmPlaceResult(
-                name: name,
-                displayName: parts.isEmpty ? name : parts.join(', '),
-                point: pt,
-                distanceKm: haversineKm(near, pt),
+            list.add(OsmPlaceResult(
+              name: name,
+              displayName: parts.isEmpty ? name : parts.join(', '),
+              point: pt,
+              distanceKm: haversineKm(near, pt),
+            ));
+          }
+        }
+      } catch (_) {}
+      return list;
+    }
+
+    Future<List<OsmPlaceResult>> fetchPinPostal() async {
+      if (!isSixDigitPin) return [];
+      final List<OsmPlaceResult> list = [];
+      try {
+        final res = await http
+            .get(Uri.parse('https://api.postalpincode.in/pincode/$clean'))
+            .timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final arr = jsonDecode(res.body) as List<dynamic>;
+          final row = arr.isNotEmpty ? arr.first as Map<String, dynamic> : null;
+          final pos = row?['PostOffice'] as List<dynamic>? ?? [];
+          if (row?['Status'] == 'Success' && pos.isNotEmpty) {
+            final first = pos.first as Map<String, dynamic>;
+            final dist = (first['District'] ?? '').toString();
+            final st = (first['State'] ?? '').toString();
+            final geo = await _searchNominatim('$dist, $st, India', near, bounded: false);
+            if (geo.isNotEmpty) {
+              final center = geo.first.point;
+              final names = pos.take(5).map((p) => (p['Name'] ?? '').toString()).where((n) => n.isNotEmpty).join(', ');
+              list.add(OsmPlaceResult(
+                name: 'PIN $clean • $dist',
+                displayName: '$names ($dist, $st)',
+                point: center,
+                distanceKm: haversineKm(near, center),
               ));
             }
           }
         }
       } catch (_) {}
+      return list;
     }
 
-    // 5. Nominatim Local Bounded Fallback (~70 km around user)
-    if (combined.length < 5) {
-      try {
-        final nomLocal = await _searchNominatim(clean, near, bounded: true);
-        for (final item in nomLocal) {
-          if (!combined.any((e) => haversineKm(e.point, item.point) < 0.25)) {
+    if (combined.length < 6) {
+      final parallel = await Future.wait<List<OsmPlaceResult>>([
+        fetchPinPostal(),
+        fetchPhoton(),
+        _searchNominatim(clean, near, bounded: true).catchError((_) => <OsmPlaceResult>[]),
+      ]);
+      for (final group in parallel) {
+        for (final item in group) {
+          if (!combined.any((e) =>
+              (e.name.toLowerCase() == item.name.toLowerCase() && haversineKm(e.point, item.point) < 0.3) ||
+              (haversineKm(e.point, item.point) < 0.15 && !isSixDigitPin))) {
             combined.add(item);
           }
         }
-      } catch (_) {}
+      }
     }
 
     // 6. India-wide Nominatim Fallback (if still empty)

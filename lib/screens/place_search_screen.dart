@@ -123,21 +123,37 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
   }
 
   Future<void> _runSearch(String q) async {
+    final clean = q.trim();
+    if (clean.length < 2) {
+      if (mounted) {
+        setState(() {
+          _results = [];
+          _loading = false;
+        });
+      }
+      return;
+    }
     final ctrl = context.read<PassengerController>();
     setState(() => _loading = true);
-    final found = await OsmService.searchPlaces(
-      query: q,
-      near: ctrl.pickupLatLng,
-      localPlaces: ctrl.localPlaces,
-      googlePlacesApiKey: ctrl.googlePlacesApiKey,
-      supabaseClient: ctrl.dbClient,
-      mapplsEnabled: ctrl.mapplsEnabled,
-    );
-    if (!mounted) return;
-    setState(() {
-      _results = found;
-      _loading = false;
-    });
+    try {
+      final found = await OsmService.searchPlaces(
+        query: clean,
+        near: ctrl.pickupLatLng,
+        localPlaces: ctrl.localPlaces,
+        googlePlacesApiKey: ctrl.googlePlacesApiKey,
+        supabaseClient: ctrl.dbClient,
+        mapplsEnabled: ctrl.mapplsEnabled,
+      );
+      if (!mounted) return;
+      setState(() {
+        _results = found;
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   Future<void> _selectLocation(String name, String area, LatLng pt) async {
@@ -190,7 +206,9 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
                 TextField(
                   controller: _searchCtrl,
                   autofocus: !widget.startVoiceOnOpen,
+                  textInputAction: TextInputAction.search,
                   onChanged: _onChanged,
+                  onSubmitted: _runSearch,
                   decoration: InputDecoration(
                     hintText: widget.isPickup
                         ? 'Search pickup colony, park, station...'
