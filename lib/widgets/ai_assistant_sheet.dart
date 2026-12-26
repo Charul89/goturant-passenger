@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../core/theme/app_theme.dart';
-import '../models/passenger_models.dart';
 import '../state/passenger_controller.dart';
 
 class PassengerAiAssistantSheet extends StatefulWidget {
@@ -43,7 +42,7 @@ class _PassengerAiAssistantSheetState extends State<PassengerAiAssistantSheet> {
   void initState() {
     super.initState();
     final ctrl = context.read<PassengerController>();
-    if (ctrl.language == AppLanguage.hi) {
+    if (ctrl.language.name == 'hi') {
       _replyLang = 'hi';
     }
   }
