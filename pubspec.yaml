@@ -22,7 +22,7 @@ dependencies:
   speech_to_text: ^7.0.0
   audioplayers: ^6.1.0
   flutter_svg: ^2.0.10+1
-  webview_flutter: ^4.10.0
+  webview_flutter: 4.9.0
 
 dev_dependencies:
   flutter_test:
