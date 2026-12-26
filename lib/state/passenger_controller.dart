@@ -1607,7 +1607,10 @@ class PassengerController extends ChangeNotifier {
         t.cancel();
         return;
       }
-      if (_searchingSecondsLeft == 65 || _searchingSecondsLeft == 40) {
+      if (_searchingSecondsLeft == 70 ||
+          _searchingSecondsLeft == 50 ||
+          _searchingSecondsLeft == 30 ||
+          _searchingSecondsLeft == 10) {
         try {
           await _db.rpc('dispatch_assign_next_captain', params: {
             'p_ride_id': _activeRide!.id,
@@ -1670,36 +1673,14 @@ class PassengerController extends ChangeNotifier {
   Future<void> _triggerConfirmAlert(String rideId) async {
     if (_lastAcceptedAlertRideId == rideId) return;
     _lastAcceptedAlertRideId = rideId;
+    _confirmTimer?.cancel();
     try {
-      await _confirmAlertPlayer.setReleaseMode(ReleaseMode.loop);
+      await _confirmAlertPlayer.setReleaseMode(ReleaseMode.stop);
       await _confirmAlertPlayer.play(AssetSource('sounds/ride_alert.wav'));
     } catch (_) {
       SystemSound.play(SystemSoundType.alert);
     }
     HapticFeedback.heavyImpact();
-    _confirmTimer?.cancel();
-    _confirmSecondsLeft = 60;
-    _confirmTimer = Timer.periodic(const Duration(seconds: 1), (t) async {
-      if (_activeRide == null ||
-          _activeRide!.status != 'accepted' ||
-          _activeRide!.passengerConfirmed) {
-        t.cancel();
-        await _stopConfirmAlert();
-        return;
-      }
-      if (_confirmSecondsLeft % 3 == 0) {
-        HapticFeedback.heavyImpact();
-      }
-      if (_confirmSecondsLeft <= 1) {
-        t.cancel();
-        await _stopConfirmAlert();
-        _rideNotice = 'Ride auto-cancelled (no confirmation within 60 seconds).';
-        await cancelActiveRide();
-      } else {
-        _confirmSecondsLeft--;
-        notifyListeners();
-      }
-    });
   }
 
   Future<void> _stopConfirmAlert() async {
@@ -1801,11 +1782,8 @@ class PassengerController extends ChangeNotifier {
       if (_activeRide!.status != 'searching') {
         _searchTimer?.cancel();
       }
-      if (_activeRide!.status == 'accepted' &&
-          !_activeRide!.passengerConfirmed) {
+      if (_activeRide!.status == 'accepted') {
         unawaited(_triggerConfirmAlert(_activeRide!.id));
-      } else {
-        unawaited(_stopConfirmAlert());
       }
       final cap = _activeRide!.assignedCaptain;
       if (cap != null &&

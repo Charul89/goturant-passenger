@@ -246,7 +246,7 @@ class GoTurantAlertService : Service() {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setTimeoutAfter(25000L)
+            .setTimeoutAfter(15000L)
             .setContentIntent(openPi)
             .setFullScreenIntent(openPi, true)
 
