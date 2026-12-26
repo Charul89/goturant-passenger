@@ -227,6 +227,7 @@ class PassengerProfile {
   final String city;
   final String villageArea;
   final String pincode;
+  final bool codBlocked;
 
   const PassengerProfile({
     required this.id,
@@ -246,6 +247,7 @@ class PassengerProfile {
     this.city = '',
     this.villageArea = '',
     this.pincode = '',
+    this.codBlocked = false,
   });
 
   factory PassengerProfile.fromJson(Map<String, dynamic> json) {
@@ -271,6 +273,7 @@ class PassengerProfile {
       city: (json['city'] ?? '').toString(),
       villageArea: (json['village_area'] ?? '').toString(),
       pincode: (json['pincode'] ?? '').toString(),
+      codBlocked: json['cod_blocked'] == true,
     );
   }
 }

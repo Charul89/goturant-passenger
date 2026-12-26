@@ -155,6 +155,13 @@ class PassengerController extends ChangeNotifier {
   String _lastBroadcastIso = '';
   bool _aiAssistantEnabled = true;
   bool _autoVerifyingPayment = false;
+  bool _nightChargeEnabled = false;
+  int _nightStartHour = 23;
+  int _nightEndHour = 5;
+  int _nightExtraPercent = 20;
+  bool _cancelFeeEnabled = false;
+  int _cancelFeeAmount = 15;
+  List<Map<String, dynamic>> _cityPricingRules = [];
   List<Map<String, dynamic>> _serviceRegions = [];
   List<Map<String, dynamic>> _pendingOnlinePayments = [];
   Map<String, String> _pickupGeoDetails = {};
@@ -228,6 +235,19 @@ class PassengerController extends ChangeNotifier {
   String get supportEmail => _supportEmail;
   String get supportPhone => _supportPhone;
   String get officeAddress => _officeAddress;
+  bool get isCodBlocked => _profile?.codBlocked == true;
+  bool get cancelFeeEnabled => _cancelFeeEnabled;
+  int get cancelFeeAmount => _cancelFeeAmount;
+  bool get isNightChargeActive {
+    if (!_nightChargeEnabled || _nightExtraPercent <= 0) return false;
+    final istHour =
+        DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)).hour;
+    if (_nightStartHour == _nightEndHour) return true;
+    if (_nightStartHour < _nightEndHour) {
+      return istHour >= _nightStartHour && istHour < _nightEndHour;
+    }
+    return istHour >= _nightStartHour || istHour < _nightEndHour;
+  }
   String get activePaymentGateway => _activePaymentGateway;
   bool get surgeEnabled => _surgeEnabled;
   double get maxSurgeMultiplier => _maxSurgeMultiplier;
@@ -1200,6 +1220,24 @@ class PassengerController extends ChangeNotifier {
           (settings['max_surge_multiplier'] as num? ?? 1.5).toDouble();
       _mapplsEnabled = settings['mappls_enabled'] == true;
       _aiAssistantEnabled = settings['ai_assistant_enabled'] != false;
+      _nightChargeEnabled = settings['night_charge_enabled'] == true;
+      _nightStartHour = (settings['night_start_hour'] as num? ?? 23).toInt();
+      _nightEndHour = (settings['night_end_hour'] as num? ?? 5).toInt();
+      _nightExtraPercent =
+          (settings['night_extra_percent'] as num? ?? 20).toInt();
+      _cancelFeeEnabled = settings['cancel_fee_enabled'] == true;
+      _cancelFeeAmount =
+          (settings['cancel_fee_amount'] as num? ?? 15).toInt();
+    }
+    try {
+      final cpRows = await _db
+          .from('city_pricing_rules')
+          .select()
+          .eq('is_active', true);
+      _cityPricingRules = List<Map<String, dynamic>>.from(cpRows as List);
+    } catch (_) {}
+    if (isCodBlocked && _paymentMethod == 'cash') {
+      _paymentMethod = 'upi';
     }
     try {
       final regRows = await _db
@@ -1293,10 +1331,61 @@ class PassengerController extends ChangeNotifier {
     return list;
   }
 
-  int estimateFareFor(VehicleCategory cat) {
-    if (_dropLatLng == null) return 0;
-    final rule = _pricing[cat];
-    if (rule == null) return 0;
+  PricingRule? effectiveRuleFor(VehicleCategory cat) {
+    final globalRule = _pricing[cat];
+    if (globalRule == null) return null;
+    if (_cityPricingRules.isEmpty) return globalRule;
+    final cityHay = [
+      _pickupGeoDetails['city'] ?? '',
+      _pickupGeoDetails['town'] ?? '',
+      _pickupGeoDetails['village'] ?? '',
+      _profile?.city ?? '',
+      _pickupName,
+    ].join(' ').toLowerCase();
+    final distHay = [
+      _pickupGeoDetails['district'] ?? '',
+      _profile?.district ?? '',
+      _pickupName,
+    ].join(' ').toLowerCase();
+
+    Map<String, dynamic>? matched;
+    for (final cp in _cityPricingRules) {
+      if ((cp['vehicle_category'] ?? '').toString() != cat.dbKey) continue;
+      final cpCity = (cp['city'] ?? '').toString().trim().toLowerCase();
+      final cpDist = (cp['district'] ?? '').toString().trim().toLowerCase();
+      if (cpCity.isNotEmpty && cityHay.contains(cpCity)) {
+        matched = cp;
+        break;
+      }
+      if (matched == null && cpDist.isNotEmpty && distHay.contains(cpDist)) {
+        matched = cp;
+      }
+    }
+    if (matched == null) return globalRule;
+    return PricingRule(
+      category: globalRule.category,
+      baseFare: (matched['base_fare'] as num? ?? globalRule.baseFare).toInt(),
+      perKmRate:
+          (matched['per_km_rate'] as num? ?? globalRule.perKmRate).toInt(),
+      platformFee:
+          (matched['platform_fee'] as num? ?? globalRule.platformFee).toInt(),
+      commissionPercent:
+          (matched['commission_percent'] as num? ?? globalRule.commissionPercent)
+              .toInt(),
+      surgeMultiplier: globalRule.surgeMultiplier,
+      maxPickupRadiusKm: globalRule.maxPickupRadiusKm,
+      maxTripDistanceKm: globalRule.maxTripDistanceKm,
+      parcelEnabled: globalRule.parcelEnabled,
+      parcelBaseFare: globalRule.parcelBaseFare,
+      parcelPerKm: globalRule.parcelPerKm,
+      parcelMaxWeightKg: globalRule.parcelMaxWeightKg,
+    );
+  }
+
+  (int, int) estimateFareWithBreakdown(VehicleCategory cat) {
+    if (_dropLatLng == null) return (0, 0);
+    final rule = effectiveRuleFor(cat);
+    if (rule == null) return (0, 0);
     final base = rule.estimateFare(
       _distanceKm,
       isSharedERickshaw:
@@ -1305,8 +1394,15 @@ class PassengerController extends ChangeNotifier {
       surgeEnabled: _surgeEnabled,
       maxSurgeCap: _maxSurgeMultiplier,
     );
-    final discounted = base - _promoDiscountAmount;
-    return discounted < 10 ? 10 : discounted;
+    final nightExtra = isNightChargeActive
+        ? ((base * _nightExtraPercent) / 100.0).round()
+        : 0;
+    final total = base + nightExtra - _promoDiscountAmount;
+    return (total < 10 ? 10 : total, nightExtra);
+  }
+
+  int estimateFareFor(VehicleCategory cat) {
+    return estimateFareWithBreakdown(cat).$1;
   }
 
   void selectCategory(VehicleCategory cat) {
@@ -1320,6 +1416,13 @@ class PassengerController extends ChangeNotifier {
   }
 
   void setPaymentMethod(String method) {
+    if (isCodBlocked && method == 'cash') {
+      _paymentMethod = 'upi';
+      _rideNotice =
+          'Cash (COD) is restricted on your account. Use UPI or Wallet.';
+      notifyListeners();
+      return;
+    }
     _paymentMethod = method;
     notifyListeners();
   }
@@ -1401,7 +1504,10 @@ class PassengerController extends ChangeNotifier {
     if (banReason != null) {
       return 'Service unavailable in this area: $banReason';
     }
-    final rule = _pricing[_selectedCategory];
+    if (isCodBlocked && _paymentMethod == 'cash') {
+      return 'Cash (COD) is blocked on your account due to repeated cancellations. Please choose UPI or Wallet.';
+    }
+    final rule = effectiveRuleFor(_selectedCategory);
     if (rule == null) return 'Pricing rules not loaded from server.';
 
     if (!isVehicleDistanceAllowed(_selectedCategory)) {
@@ -1429,17 +1535,10 @@ class PassengerController extends ChangeNotifier {
       return 'No free ON-DUTY ${_selectedCategory.displayName} Captain found within ${rule.maxPickupRadiusKm} km pickup radius right now.';
     }
 
-    final rawFare = rule.estimateFare(
-      _distanceKm,
-      isSharedERickshaw:
-          !isParcelMode &&
-              _selectedCategory == VehicleCategory.eRickshaw &&
-              _isSharedERickshaw,
-      isParcel: isParcelMode,
-      surgeEnabled: _surgeEnabled,
-      maxSurgeCap: _maxSurgeMultiplier,
-    );
-    final finalFare = (rawFare - _promoDiscountAmount).clamp(10, 25000);
+    final breakdown = estimateFareWithBreakdown(_selectedCategory);
+    final nightFare = breakdown.$2;
+    final finalFare = breakdown.$1.clamp(10, 25000);
+    final rawFare = (finalFare - nightFare + _promoDiscountAmount).clamp(10, 25000);
 
     if (_paymentMethod == 'wallet' && _profile!.walletBalance < finalFare) {
       return 'Insufficient Wallet balance (₹${_profile!.walletBalance}). Please add money or choose Cash/UPI.';
@@ -1475,6 +1574,7 @@ class PassengerController extends ChangeNotifier {
         'drop_lng': _dropLatLng!.longitude,
         'distance_km': _distanceKm,
         'estimated_fare': rawFare,
+        'night_fare': nightFare,
         'discount_amount': _promoDiscountAmount,
         'final_fare': finalFare,
         'surge_multiplier': surgeApplied,
@@ -1939,13 +2039,27 @@ class PassengerController extends ChangeNotifier {
   Future<void> cancelActiveRide() async {
     if (_activeRide == null) return;
     final ride = _activeRide!;
-    await _db.from('rides').update({'status': 'cancelled'}).eq('id', ride.id);
-    if (ride.captainId != null) {
-      await _db
-          .from('captains')
-          .update({'duty_status': 'free'}).eq('id', ride.captainId!);
+    int appliedFee = 0;
+    try {
+      final feeRes = await _db.rpc('cancel_ride_with_fee_atomic', params: {
+        'p_ride_id': ride.id,
+        'p_cancelled_by': 'passenger',
+        'p_reason': 'Cancelled by Passenger',
+      });
+      appliedFee = (feeRes as num? ?? 0).toInt();
+    } catch (_) {
+      await _db.from('rides').update({'status': 'cancelled'}).eq('id', ride.id);
+      if (ride.captainId != null) {
+        await _db
+            .from('captains')
+            .update({'duty_status': 'free'}).eq('id', ride.captainId!);
+      }
     }
     _activeRide = null;
+    if (appliedFee > 0) {
+      _rideNotice =
+          'Ride cancelled. Late cancellation fee ₹$appliedFee applied to your Wallet.';
+    }
     await refreshHistoryAndWallet();
     notifyListeners();
   }

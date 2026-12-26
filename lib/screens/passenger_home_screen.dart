@@ -631,21 +631,40 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
             ),
             const SizedBox(height: 10),
             ListTile(
-              leading: const Icon(Icons.payments_outlined),
-              title: const Text('Cash',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-              trailing: Radio<String>(
-                value: 'cash',
-                groupValue: ctrl.paymentMethod,
-                onChanged: (v) {
-                  ctrl.setPaymentMethod('cash');
-                  Navigator.pop(ctx);
-                },
+              enabled: !ctrl.isCodBlocked,
+              leading: Icon(
+                Icons.payments_outlined,
+                color: ctrl.isCodBlocked ? Colors.grey : null,
               ),
-              onTap: () {
-                ctrl.setPaymentMethod('cash');
-                Navigator.pop(ctx);
-              },
+              title: Text(
+                ctrl.isCodBlocked ? 'Cash (Disabled — COD Blocked)' : 'Cash',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: ctrl.isCodBlocked ? Colors.grey : null,
+                ),
+              ),
+              subtitle: ctrl.isCodBlocked
+                  ? const Text(
+                      'Cash disabled due to repeat cancellations. Use UPI or Wallet.',
+                      style: TextStyle(fontSize: 11, color: AppTheme.dangerRed),
+                    )
+                  : null,
+              trailing: ctrl.isCodBlocked
+                  ? const Icon(Icons.lock_outline, color: AppTheme.dangerRed, size: 18)
+                  : Radio<String>(
+                      value: 'cash',
+                      groupValue: ctrl.paymentMethod,
+                      onChanged: (v) {
+                        ctrl.setPaymentMethod('cash');
+                        Navigator.pop(ctx);
+                      },
+                    ),
+              onTap: ctrl.isCodBlocked
+                  ? null
+                  : () {
+                      ctrl.setPaymentMethod('cash');
+                      Navigator.pop(ctx);
+                    },
             ),
             ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),
