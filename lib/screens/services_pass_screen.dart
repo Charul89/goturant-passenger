@@ -72,12 +72,34 @@ class ServicesPassScreen extends StatelessWidget {
           },
         ),
         _ServiceTile(
-          title: 'Mini Cab',
-          subtitle: 'Comfort AC cab for every journey & long outstation trips',
+          title: 'Cab Non-AC (Without AC)',
+          subtitle: 'Budget 4-seater Hatchback • Lowest cab fare',
+          category: VehicleCategory.cabNonAc,
+          onTap: () {
+            ctrl.setBookingType('ride');
+            ctrl.selectCategory(VehicleCategory.cabNonAc);
+            onGoToRide();
+          },
+        ),
+        _ServiceTile(
+          title: 'Cab AC (Hatchback / Sedan)',
+          subtitle: 'Cool AC cab for every journey & long outstation trips',
           category: VehicleCategory.cab,
+          badge: 'AC',
           onTap: () {
             ctrl.setBookingType('ride');
             ctrl.selectCategory(VehicleCategory.cab);
+            onGoToRide();
+          },
+        ),
+        _ServiceTile(
+          title: 'Cab SUV (6-7 Seater AC)',
+          subtitle: 'Spacious Ertiga / Innova for families & extra luggage',
+          category: VehicleCategory.cabSuv,
+          badge: 'SUV',
+          onTap: () {
+            ctrl.setBookingType('ride');
+            ctrl.selectCategory(VehicleCategory.cabSuv);
             onGoToRide();
           },
         ),

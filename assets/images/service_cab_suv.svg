@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="suvShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.34"/>
+      <stop offset="68%" stop-color="#0F172A" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="suvBody" x1="25" y1="50" x2="205" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="suvYellowAccent" x1="162" y1="55" x2="220" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="55%" stop-color="#FFCA20"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="suvGlass" x1="65" y1="36" x2="205" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <radialGradient id="suvTire" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="65%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+  </defs>
+
+  <ellipse cx="122" cy="136" rx="98" ry="12" fill="url(#suvShadow)"/>
+  <ellipse cx="52" cy="116" rx="14" ry="11" fill="#020617"/>
+
+  <!-- SUV Roof Rails -->
+  <path d="M98 31 L202 33" stroke="#FFCA20" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="118" y="25" width="24" height="7" rx="3.5" fill="#FFCA20" stroke="#0F172A" stroke-width="1"/>
+
+  <!-- Muscular Full-Length 3-Row SUV Greenhouse & Roof -->
+  <path d="M56 66 C68 44 86 35 112 35 L202 36 C213 38 219 52 221 70 Z" fill="#0F172A"/>
+
+  <!-- Windshield + 3 Row Side Windows (6-7 Seater profile) -->
+  <path d="M60 65 C71 48 85 40 100 40 L100 67 Z" fill="url(#suvGlass)"/>
+  <path d="M105 40 L138 40 L138 67 L105 67 Z" fill="url(#suvGlass)"/>
+  <path d="M143 40 L176 40 L176 67 L143 67 Z" fill="url(#suvGlass)"/>
+  <path d="M181 41 L205 42 C211 45 215 55 216 66 L181 66 Z" fill="url(#suvGlass)"/>
+
+  <!-- Bold Dark Navy/Charcoal Lower SUV Body -->
+  <path d="M24 94 C24 76 38 67 58 65 L164 65 L166 117 L133 118 C132 95 97 95 96 118 L34 115 C26 112 24 105 24 94 Z" fill="url(#suvBody)" stroke="#334155" stroke-width="1.2"/>
+
+  <!-- GoTurant Gold-Yellow Rear Accent Stripe + Tailgate -->
+  <path d="M164 65 L218 66 C223 70 225 80 225 94 C225 106 221 113 213 114 L208 114 C207 94 174 94 173 115 L164 116 Z" fill="url(#suvYellowAccent)"/>
+
+  <!-- SUV Skid Plate & Wheel Arches -->
+  <path d="M94 118 C95 92 135 92 136 118 Z" fill="#020617"/>
+  <path d="M171 115 C172 91 211 91 212 115 Z" fill="#020617"/>
+  <rect x="128" y="77" width="12" height="3.5" rx="1.5" fill="#FFCA20"/>
+  <rect x="180" y="76" width="11" height="3.5" rx="1.5" fill="#0F172A" fill-opacity="0.55"/>
+
+  <!-- Rugged Chrome Front Grille + LED Headlights -->
+  <path d="M30 93 L64 94 L60 107 L33 105 Z" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+  <path d="M27 80 C31 75 40 74 46 78 C46 83 36 85 28 85 Z" fill="#FEF08A"/>
+  <circle cx="34" cy="80" r="2.8" fill="#FFFFFF"/>
+  <path d="M219 72 C223 75 224 81 223 86 L215 86 L215 73 Z" fill="#EF4444"/>
+
+  <!-- Heavy Alloy SUV Wheels -->
+  <circle cx="115" cy="115" r="20" fill="url(#suvTire)"/>
+  <circle cx="115" cy="115" r="12" fill="#E2E8F0"/>
+  <circle cx="115" cy="115" r="6" fill="#0F172A"/>
+  <circle cx="115" cy="115" r="2.5" fill="#FFCA20"/>
+
+  <circle cx="191" cy="113" r="18.5" fill="url(#suvTire)"/>
+  <circle cx="191" cy="113" r="11" fill="#E2E8F0"/>
+  <circle cx="191" cy="113" r="5.5" fill="#0F172A"/>
+  <circle cx="191" cy="113" r="2.2" fill="#FFCA20"/>
+</svg>

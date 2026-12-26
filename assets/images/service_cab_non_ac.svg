@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <defs>
+    <radialGradient id="nonAcShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>
+      <stop offset="70%" stop-color="#0F172A" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nonAcBody" x1="35" y1="62" x2="180" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="55%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+    <linearGradient id="nonAcYellowRear" x1="158" y1="64" x2="210" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="55%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#CA8A04"/>
+    </linearGradient>
+    <linearGradient id="nonAcGlassOpen" x1="112" y1="45" x2="160" y2="71" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+    <radialGradient id="nonAcTire" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </radialGradient>
+  </defs>
+
+  <ellipse cx="122" cy="133" rx="84" ry="10.5" fill="url(#nonAcShadow)"/>
+  <ellipse cx="64" cy="115" rx="12" ry="10" fill="#0F172A"/>
+
+  <!-- Sleek ECO Hatchback Roof -->
+  <path d="M62 72 C75 54 94 42 120 42 L162 43 C178 44 190 56 198 72 Z" fill="#1E293B"/>
+
+  <!-- Front Windshield + Slightly Rolled-Down Front Window (Breeze look) -->
+  <path d="M66 71 C77 56 92 47 108 47 L108 72 Z" fill="#334155"/>
+  <!-- Open window gap showing fresh air -->
+  <path d="M114 47 L151 47 L153 60 L114 60 Z" fill="url(#nonAcGlassOpen)" fill-opacity="0.72"/>
+  <path d="M114 60 L153 60 L154 72 L114 72 Z" fill="#1E293B" fill-opacity="0.85"/>
+  <path d="M158 48 C172 49 183 57 189 71 L159 71 Z" fill="#334155"/>
+
+  <!-- Compact Silver Body -->
+  <path d="M36 96 C36 82 47 72 65 71 L160 71 L162 115 L135 116 C134 97 105 97 104 116 L45 114 C37 112 36 106 36 96 Z" fill="url(#nonAcBody)" stroke="#94A3B8" stroke-width="1"/>
+
+  <!-- Yellow Taxi Accent Rear -->
+  <path d="M159 71 L199 72 C205 75 208 83 208 95 C208 106 204 112 196 113 L194 113 C193 96 165 96 164 114 L159 115 Z" fill="url(#nonAcYellowRear)"/>
+
+  <path d="M101 116 C102 95 137 95 138 116 Z" fill="#0F172A"/>
+  <path d="M162 114 C163 95 197 95 198 114 Z" fill="#0F172A"/>
+
+  <!-- Breeze lines subtly over open window -->
+  <path d="M120 35 C128 32 138 35 144 33" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+  <path d="M126 39 C133 37 141 39 147 38" stroke="#38BDF8" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Headlights & Grille -->
+  <path d="M42 97 L71 98 L68 107 L45 106 Z" fill="#1E293B"/>
+  <path d="M37 85 C40 80 47 79 52 83 C52 87 44 89 38 89 Z" fill="#FEF9C3"/>
+  <path d="M201 76 C205 78 207 83 206 87 L199 87 L199 77 Z" fill="#EF4444"/>
+
+  <!-- Wheels -->
+  <circle cx="119" cy="114" r="17" fill="url(#nonAcTire)"/>
+  <circle cx="119" cy="114" r="10" fill="#F1F5F9"/>
+  <circle cx="119" cy="114" r="5" fill="#475569"/>
+
+  <circle cx="180" cy="112" r="15.5" fill="url(#nonAcTire)"/>
+  <circle cx="180" cy="112" r="9.5" fill="#F1F5F9"/>
+  <circle cx="180" cy="112" r="4.5" fill="#475569"/>
+</svg>

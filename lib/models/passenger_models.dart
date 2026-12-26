@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
-enum VehicleCategory { eRickshaw, auto, bike, cab }
+enum VehicleCategory { eRickshaw, auto, bike, cabNonAc, cab, cabSuv }
 
 extension VehicleCategoryDb on VehicleCategory {
   String get dbKey {
@@ -12,8 +12,12 @@ extension VehicleCategoryDb on VehicleCategory {
         return 'auto';
       case VehicleCategory.bike:
         return 'bike';
+      case VehicleCategory.cabNonAc:
+        return 'cab_non_ac';
       case VehicleCategory.cab:
         return 'cab';
+      case VehicleCategory.cabSuv:
+        return 'cab_suv';
     }
   }
 
@@ -25,8 +29,12 @@ extension VehicleCategoryDb on VehicleCategory {
         return 'Auto';
       case VehicleCategory.bike:
         return 'Bike';
+      case VehicleCategory.cabNonAc:
+        return 'Cab Non-AC';
       case VehicleCategory.cab:
-        return 'Mini Cab';
+        return 'Cab AC';
+      case VehicleCategory.cabSuv:
+        return 'Cab SUV (6-7S)';
     }
   }
 
@@ -38,7 +46,9 @@ extension VehicleCategoryDb on VehicleCategory {
         return Icons.local_taxi;
       case VehicleCategory.bike:
         return Icons.two_wheeler;
+      case VehicleCategory.cabNonAc:
       case VehicleCategory.cab:
+      case VehicleCategory.cabSuv:
         return Icons.directions_car;
     }
   }
@@ -51,8 +61,12 @@ extension VehicleCategoryDb on VehicleCategory {
         return 'assets/images/service_auto.svg';
       case VehicleCategory.bike:
         return 'assets/images/service_bike.svg';
+      case VehicleCategory.cabNonAc:
+        return 'assets/images/service_cab_non_ac.svg';
       case VehicleCategory.cab:
         return 'assets/images/service_cab.svg';
+      case VehicleCategory.cabSuv:
+        return 'assets/images/service_cab_suv.svg';
     }
   }
 
@@ -64,8 +78,12 @@ extension VehicleCategoryDb on VehicleCategory {
         return VehicleCategory.auto;
       case 'bike':
         return VehicleCategory.bike;
+      case 'cab_non_ac':
+        return VehicleCategory.cabNonAc;
       case 'cab':
         return VehicleCategory.cab;
+      case 'cab_suv':
+        return VehicleCategory.cabSuv;
       default:
         return VehicleCategory.eRickshaw;
     }
@@ -137,20 +155,29 @@ class PricingRule {
       VehicleCategory.eRickshaw => 3.0,
       VehicleCategory.bike => 4.0,
       VehicleCategory.auto => 5.0,
+      VehicleCategory.cabNonAc => 10.0,
       VehicleCategory.cab => 10.0,
+      VehicleCategory.cabSuv => 12.0,
     };
     final defMaxTrip = switch (cat) {
       VehicleCategory.eRickshaw => 15.0,
       VehicleCategory.bike => 40.0,
       VehicleCategory.auto => 50.0,
+      VehicleCategory.cabNonAc => 600.0,
       VehicleCategory.cab => 600.0,
+      VehicleCategory.cabSuv => 800.0,
     };
     final defWeight = switch (cat) {
       VehicleCategory.bike => 5.0,
       VehicleCategory.auto => 25.0,
       VehicleCategory.eRickshaw => 50.0,
+      VehicleCategory.cabNonAc => 100.0,
       VehicleCategory.cab => 100.0,
+      VehicleCategory.cabSuv => 200.0,
     };
+    final isCabTier = cat == VehicleCategory.cab ||
+        cat == VehicleCategory.cabNonAc ||
+        cat == VehicleCategory.cabSuv;
     return PricingRule(
       category: cat,
       baseFare: (json['base_fare'] as num).toInt(),
@@ -160,7 +187,7 @@ class PricingRule {
       surgeMultiplier: (json['surge_multiplier'] as num? ?? 1.0).toDouble(),
       maxPickupRadiusKm: (json['max_pickup_radius_km'] as num? ?? defPickup).toDouble(),
       maxTripDistanceKm: (json['max_trip_distance_km'] as num? ?? defMaxTrip).toDouble(),
-      parcelEnabled: json['parcel_enabled'] as bool? ?? (cat != VehicleCategory.cab),
+      parcelEnabled: json['parcel_enabled'] as bool? ?? !isCabTier,
       parcelBaseFare: (json['parcel_base_fare'] as num? ?? 20).toInt(),
       parcelPerKm: (json['parcel_per_km'] as num? ?? 8).toInt(),
       parcelMaxWeightKg: (json['parcel_max_weight_kg'] as num? ?? defWeight).toDouble(),
@@ -195,6 +222,7 @@ class FreeCaptainMarker {
   final String name;
   final String phone;
   final String profilePhotoUrl;
+  final bool allowLowerCabTiers;
 
   const FreeCaptainMarker({
     required this.id,
@@ -206,6 +234,7 @@ class FreeCaptainMarker {
     required this.name,
     required this.phone,
     this.profilePhotoUrl = '',
+    this.allowLowerCabTiers = true,
   });
 }
 

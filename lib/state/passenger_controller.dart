@@ -298,9 +298,25 @@ class PassengerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static bool _isCab(VehicleCategory cat) =>
+      cat == VehicleCategory.cabNonAc ||
+      cat == VehicleCategory.cab ||
+      cat == VehicleCategory.cabSuv;
+
+  static bool _isCaptainEligibleFor(FreeCaptainMarker cap, VehicleCategory requested) {
+    if (cap.category == requested) return true;
+    if (!cap.allowLowerCabTiers) return false;
+    if (cap.category == VehicleCategory.cab && requested == VehicleCategory.cabNonAc) return true;
+    if (cap.category == VehicleCategory.cabSuv &&
+        (requested == VehicleCategory.cab || requested == VehicleCategory.cabNonAc)) {
+      return true;
+    }
+    return false;
+  }
+
   void setBookingType(String type) {
     _bookingType = type == 'parcel' ? 'parcel' : 'ride';
-    if (_bookingType == 'parcel' && _selectedCategory == VehicleCategory.cab) {
+    if (_bookingType == 'parcel' && _isCab(_selectedCategory)) {
       _selectedCategory = VehicleCategory.bike;
     }
     notifyListeners();
@@ -334,7 +350,9 @@ class PassengerController extends ChangeNotifier {
           VehicleCategory.eRickshaw => 15.0,
           VehicleCategory.bike => 40.0,
           VehicleCategory.auto => 50.0,
+          VehicleCategory.cabNonAc => 600.0,
           VehicleCategory.cab => 600.0,
+          VehicleCategory.cabSuv => 800.0,
         };
     return _distanceKm <= maxTrip;
   }
@@ -357,9 +375,7 @@ class PassengerController extends ChangeNotifier {
   bool get isServiceAvailableNearby {
     if (_freeCaptains.isEmpty) return false;
     final cats = isParcelMode
-        ? VehicleCategory.values
-            .where((c) => c != VehicleCategory.cab)
-            .toList()
+        ? VehicleCategory.values.where((c) => !_isCab(c)).toList()
         : VehicleCategory.values;
     return cats.any(
         (cat) => isVehicleDistanceAllowed(cat) && freeCaptainsFor(cat).isNotEmpty);
@@ -1308,6 +1324,7 @@ class PassengerController extends ChangeNotifier {
         rating: (map['rating'] as num? ?? 4.8).toDouble(),
         name: (prof?['full_name'] ?? 'Captain').toString(),
         phone: (prof?['phone'] ?? '').toString(),
+        allowLowerCabTiers: map['allow_lower_cab_tiers'] != false,
       );
     }).toList();
     notifyListeners();
@@ -1320,10 +1337,12 @@ class PassengerController extends ChangeNotifier {
           VehicleCategory.eRickshaw => 3.0,
           VehicleCategory.bike => 4.0,
           VehicleCategory.auto => 5.0,
+          VehicleCategory.cabNonAc => 10.0,
           VehicleCategory.cab => 10.0,
+          VehicleCategory.cabSuv => 12.0,
         };
     final list = _freeCaptains.where((c) {
-      if (c.category != cat) return false;
+      if (!_isCaptainEligibleFor(c, cat)) return false;
       return OsmService.haversineKm(_pickupLatLng, c.location) <= maxRad + 0.5;
     }).toList();
     list.sort((a, b) => OsmService.haversineKm(_pickupLatLng, a.location)
@@ -1515,7 +1534,7 @@ class PassengerController extends ChangeNotifier {
     }
 
     if (isParcelMode) {
-      if (_selectedCategory == VehicleCategory.cab || !rule.parcelEnabled) {
+      if (_isCab(_selectedCategory) || !rule.parcelEnabled) {
         return 'Parcel delivery supports Bike (<=5 kg), Auto (<=25 kg), or E-Rickshaw (<=50 kg).';
       }
       if (_receiverName.trim().isEmpty ||

@@ -1595,7 +1595,10 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
     final hasRoute = ctrl.dropLatLng != null;
     final serviceAvail = ctrl.isServiceAvailableNearby;
     final visibleVehicles = VehicleCategory.values
-        .where((c) => !(ctrl.isParcelMode && c == VehicleCategory.cab))
+        .where((c) => !(ctrl.isParcelMode &&
+            (c == VehicleCategory.cab ||
+                c == VehicleCategory.cabNonAc ||
+                c == VehicleCategory.cabSuv)))
         .toList();
 
     if (hasRoute && !serviceAvail) {
@@ -1750,7 +1753,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen> {
                                   Text(
                                     () {
                                       if (!allowed) {
-                                        return 'Max ${rule?.maxTripDistanceKm.toInt() ?? 50} km — Choose Mini Cab';
+                                        return 'Max ${rule?.maxTripDistanceKm.toInt() ?? 50} km — Choose Cab';
                                       }
                                       final list = ctrl.freeCaptainsFor(cat);
                                       if (list.isEmpty) {
