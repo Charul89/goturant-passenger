@@ -173,6 +173,10 @@ class PassengerController extends ChangeNotifier {
   List<LatLng> _captainApproachRoute = [];
   double _captainDistanceKm = 0.0;
   int _captainEtaSeconds = 0;
+  String _lastTripRouteKey = '';
+  LatLng? _lastTripRouteFrom;
+  DateTime? _lastTripRouteAt;
+  double _activeRemainingKm = 0.0;
 
   List<Map<String, dynamic>> _rideHistory = [];
   List<Map<String, dynamic>> _walletTxns = [];
@@ -364,6 +368,7 @@ class PassengerController extends ChangeNotifier {
   List<LatLng> get captainApproachRoute => _captainApproachRoute;
   double get captainDistanceKm => _captainDistanceKm;
   int get captainEtaSeconds => _captainEtaSeconds;
+  double get activeRemainingKm => _activeRemainingKm;
   int get confirmSecondsLeft => _confirmSecondsLeft;
   int get searchingSecondsLeft => _searchingSecondsLeft;
   String? get rideNotice => _rideNotice;
@@ -1198,14 +1203,26 @@ class PassengerController extends ChangeNotifier {
       _distanceKm = 0.0;
       return;
     }
-    final res = await OsmService.fetchRoadRoute(
-      _pickupLatLng,
-      _dropLatLng!,
-      supabaseClient: _db,
-      mapplsEnabled: _mapplsEnabled,
-    );
-    _routePoints = res.polyline;
-    _distanceKm = res.distanceKm;
+    try {
+      final res = await OsmService.fetchRoadRoute(
+        _pickupLatLng,
+        _dropLatLng!,
+        supabaseClient: _db,
+        mapplsEnabled: _mapplsEnabled,
+      );
+      if (res.polyline.length >= 2) {
+        _routePoints = res.polyline;
+        _distanceKm = res.distanceKm;
+      } else if (_routePoints.length < 2) {
+        _routePoints = [_pickupLatLng, _dropLatLng!];
+        _distanceKm = OsmService.haversineKm(_pickupLatLng, _dropLatLng!);
+      }
+    } catch (_) {
+      if (_routePoints.length < 2) {
+        _routePoints = [_pickupLatLng, _dropLatLng!];
+        _distanceKm = OsmService.haversineKm(_pickupLatLng, _dropLatLng!);
+      }
+    }
   }
 
   Future<void> refreshPricingAndSettings() async {
@@ -1894,6 +1911,13 @@ class PassengerController extends ChangeNotifier {
       _captainApproachRoute = [];
       _captainDistanceKm = 0.0;
       _captainEtaSeconds = 0;
+      _lastTripRouteKey = '';
+      _lastTripRouteFrom = null;
+      _lastTripRouteAt = null;
+      _activeRemainingKm = 0.0;
+      if (_dropLatLng == null) {
+        _routePoints = [];
+      }
       _etaTickTimer?.cancel();
       // Check if latest completed online ride still awaits payment confirmation
       final latestDone = await _db
@@ -1960,12 +1984,28 @@ class PassengerController extends ChangeNotifier {
       if (cap != null &&
           (_activeRide!.status == 'accepted' ||
               _activeRide!.status == 'arriving')) {
-        final routeRes = await OsmService.fetchRoadRoute(
-          cap.location,
-          _activeRide!.pickupLatLng,
-        );
-        _captainApproachRoute = routeRes.polyline;
-        _captainDistanceKm = routeRes.distanceKm;
+        try {
+          final routeRes = await OsmService.fetchRoadRoute(
+            cap.location,
+            _activeRide!.pickupLatLng,
+            supabaseClient: _db,
+            mapplsEnabled: _mapplsEnabled,
+          );
+          if (routeRes.polyline.length >= 2) {
+            _captainApproachRoute = routeRes.polyline;
+            _captainDistanceKm = routeRes.distanceKm;
+          } else if (_captainApproachRoute.length < 2) {
+            _captainApproachRoute = [cap.location, _activeRide!.pickupLatLng];
+            _captainDistanceKm =
+                OsmService.haversineKm(cap.location, _activeRide!.pickupLatLng);
+          }
+        } catch (_) {
+          if (_captainApproachRoute.length < 2) {
+            _captainApproachRoute = [cap.location, _activeRide!.pickupLatLng];
+            _captainDistanceKm =
+                OsmService.haversineKm(cap.location, _activeRide!.pickupLatLng);
+          }
+        }
         // Speed ~18 km/h => ~200 sec/km; clamp to realistic pickup ETA
         final estSecs = (_captainDistanceKm <= 0.08)
             ? 20
@@ -1977,6 +2017,47 @@ class PassengerController extends ChangeNotifier {
         _captainDistanceKm = 0.0;
         _captainEtaSeconds = 0;
         _etaTickTimer?.cancel();
+      }
+
+      // Maintain Rapido-style live trip route across all active states & app restarts
+      final navFrom = (_activeRide!.status == 'started' && cap != null)
+          ? cap.location
+          : _activeRide!.pickupLatLng;
+      final navTo = _activeRide!.dropLatLng;
+      final navKey = '${_activeRide!.id}|${_activeRide!.status}';
+      final now = DateTime.now();
+      final movedKm = _lastTripRouteFrom == null
+          ? 999.0
+          : OsmService.haversineKm(_lastTripRouteFrom!, navFrom);
+      final stale = _lastTripRouteAt == null ||
+          now.difference(_lastTripRouteAt!).inSeconds >= 12;
+      if (_routePoints.length < 2 ||
+          _lastTripRouteKey != navKey ||
+          movedKm >= 0.08 ||
+          (_activeRide!.status == 'started' && stale)) {
+        try {
+          final tripRouteRes = await OsmService.fetchRoadRoute(
+            navFrom,
+            navTo,
+            supabaseClient: _db,
+            mapplsEnabled: _mapplsEnabled,
+          );
+          if (tripRouteRes.polyline.length >= 2) {
+            _routePoints = tripRouteRes.polyline;
+            _activeRemainingKm = tripRouteRes.distanceKm;
+          } else if (_routePoints.length < 2) {
+            _routePoints = [navFrom, navTo];
+            _activeRemainingKm = OsmService.haversineKm(navFrom, navTo);
+          }
+          _lastTripRouteKey = navKey;
+          _lastTripRouteFrom = navFrom;
+          _lastTripRouteAt = now;
+        } catch (_) {
+          if (_routePoints.length < 2) {
+            _routePoints = [navFrom, navTo];
+            _activeRemainingKm = OsmService.haversineKm(navFrom, navTo);
+          }
+        }
       }
     }
     notifyListeners();

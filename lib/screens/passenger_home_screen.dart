@@ -40,6 +40,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
   String _shownCaptainConfirmRideId = '';
   bool _canFullScreen = true;
   LatLng? _lastCenteredPickup;
+  String _lastFittedBoundsKey = '';
 
   void _maybeShowCaptainConfirmDialog(PassengerController ctrl) {
     final ride = ctrl.activeRide;
@@ -928,6 +929,56 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                       _mapController.move(target, 14.8);
                     } catch (_) {}
                   });
+                } else if (activeRide != null ||
+                    unpaidDone != null ||
+                    ctrl.dropLatLng != null) {
+                  final fitPts = <LatLng>[];
+                  late final String fitKey;
+                  if (activeRide != null) {
+                    fitPts.add(activeRide.pickupLatLng);
+                    fitPts.add(activeRide.dropLatLng);
+                    if (activeRide.assignedCaptain != null) {
+                      fitPts.add(activeRide.assignedCaptain!.location);
+                    }
+                    if (ctrl.routePoints.length > 2) {
+                      fitPts.add(ctrl.routePoints[ctrl.routePoints.length ~/ 2]);
+                    }
+                    if (ctrl.captainApproachRoute.length > 2) {
+                      fitPts.add(ctrl.captainApproachRoute[
+                          ctrl.captainApproachRoute.length ~/ 2]);
+                    }
+                    fitKey =
+                        'ride|${activeRide.id}|${activeRide.status}|${ctrl.routePoints.length > 2 ? 1 : 0}|${ctrl.captainApproachRoute.length > 2 ? 1 : 0}';
+                  } else if (unpaidDone != null) {
+                    fitPts.add(unpaidDone.pickupLatLng);
+                    fitPts.add(unpaidDone.dropLatLng);
+                    fitKey = 'done|${unpaidDone.id}';
+                  } else {
+                    fitPts.add(ctrl.pickupLatLng);
+                    fitPts.add(ctrl.dropLatLng!);
+                    if (ctrl.routePoints.length > 2) {
+                      fitPts.add(ctrl.routePoints[ctrl.routePoints.length ~/ 2]);
+                    }
+                    fitKey =
+                        'book|${ctrl.pickupLatLng.latitude.toStringAsFixed(4)},${ctrl.pickupLatLng.longitude.toStringAsFixed(4)}|${ctrl.dropLatLng!.latitude.toStringAsFixed(4)},${ctrl.dropLatLng!.longitude.toStringAsFixed(4)}|${ctrl.routePoints.length}';
+                  }
+                  if (fitPts.length >= 2 && fitKey != _lastFittedBoundsKey) {
+                    _lastFittedBoundsKey = fitKey;
+                    final topPad =
+                        (activeRide == null && unpaidDone == null) ? 132.0 : 62.0;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      try {
+                        _mapController.fitCamera(
+                          CameraFit.bounds(
+                            bounds: LatLngBounds.fromPoints(fitPts),
+                            padding: EdgeInsets.fromLTRB(44, topPad, 44, 44),
+                            maxZoom: 16.5,
+                          ),
+                        );
+                      } catch (_) {}
+                    });
+                  }
                 }
                 return Container(
                   color: const Color(0xFFF3F4F6),
@@ -955,25 +1006,34 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                         maxZoom: 20,
                         userAgentPackageName: 'in.goturant.passenger',
                       ),
+                  if ((activeRide != null || ctrl.dropLatLng != null) &&
+                      ctrl.routePoints.isNotEmpty)
+                    PolylineLayer(
+                      polylines: [
+                        Polyline(
+                          points: ctrl.routePoints,
+                          strokeWidth: 8.5,
+                          color: const Color(0xFF1E3A8A),
+                        ),
+                        Polyline(
+                          points: ctrl.routePoints,
+                          strokeWidth: 5.0,
+                          color: const Color(0xFF2563EB),
+                        ),
+                      ],
+                    ),
                   if (ctrl.captainApproachRoute.isNotEmpty)
                     PolylineLayer(
                       polylines: [
                         Polyline(
                           points: ctrl.captainApproachRoute,
+                          strokeWidth: 7.5,
+                          color: const Color(0xFF065F46),
+                        ),
+                        Polyline(
+                          points: ctrl.captainApproachRoute,
                           strokeWidth: 4.5,
                           color: AppTheme.ecoGreen,
-                        ),
-                      ],
-                    ),
-                  if (ctrl.routePoints.isNotEmpty)
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: ctrl.routePoints,
-                          strokeWidth: 4.5,
-                          color: ctrl.isDark
-                              ? AppTheme.primaryYellow
-                              : AppTheme.charcoal,
                         ),
                       ],
                     ),
@@ -982,6 +1042,116 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
               ),
               );
             }),
+
+              if (activeRide != null)
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: ctrl.isDark
+                          ? const Color(0xEE181A20)
+                          : const Color(0xF5FFFFFF),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: activeRide.status == 'started'
+                            ? const Color(0xFF2563EB)
+                            : (activeRide.status == 'accepted' ||
+                                    activeRide.status == 'arriving')
+                                ? AppTheme.ecoGreen
+                                : AppTheme.primaryYellow,
+                        width: 1.5,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x28000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 2)),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          activeRide.status == 'started'
+                              ? Icons.navigation_rounded
+                              : (activeRide.status == 'accepted' ||
+                                      activeRide.status == 'arriving')
+                                  ? Icons.two_wheeler_rounded
+                                  : Icons.route_rounded,
+                          size: 16,
+                          color: activeRide.status == 'started'
+                              ? const Color(0xFF2563EB)
+                              : (activeRide.status == 'accepted' ||
+                                      activeRide.status == 'arriving')
+                                  ? AppTheme.ecoGreen
+                                  : AppTheme.charcoal,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          (activeRide.status == 'accepted' ||
+                                  activeRide.status == 'arriving')
+                              ? 'Arriving in ${ctrl.captainEtaFormatted} • ${ctrl.captainDistanceKm.toStringAsFixed(1)} km'
+                              : activeRide.status == 'started'
+                                  ? 'On Trip • ${(ctrl.activeRemainingKm > 0 ? ctrl.activeRemainingKm : activeRide.distanceKm).toStringAsFixed(1)} km to Drop'
+                                  : 'Finding Captain • ${(ctrl.activeRemainingKm > 0 ? ctrl.activeRemainingKm : activeRide.distanceKm).toStringAsFixed(1)} km',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color:
+                                ctrl.isDark ? Colors.white : AppTheme.charcoal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              if (activeRide == null &&
+                  unpaidDone == null &&
+                  ctrl.dropLatLng != null &&
+                  ctrl.routePoints.isNotEmpty)
+                Positioned(
+                  bottom: 14,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 11, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: ctrl.isDark
+                          ? const Color(0xEE181A20)
+                          : const Color(0xF5FFFFFF),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                          color: const Color(0xFF2563EB), width: 1.4),
+                      boxShadow: const [
+                        BoxShadow(
+                            color: Color(0x22000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 2)),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.alt_route_rounded,
+                            size: 15, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Route • ${ctrl.distanceKm.toStringAsFixed(1)} km',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color:
+                                ctrl.isDark ? Colors.white : AppTheme.charcoal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
               if (activeRide == null && unpaidDone == null)
                 Positioned(
