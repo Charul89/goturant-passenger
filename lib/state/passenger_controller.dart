@@ -48,6 +48,17 @@ class PassengerController extends ChangeNotifier {
       }
       return fallback;
     }
+    if (error is PostgrestException) {
+      final msg = error.message.trim();
+      final lowerMsg = msg.toLowerCase();
+      if (lowerMsg.contains('socketexception') ||
+          lowerMsg.contains('failed host lookup') ||
+          lowerMsg.contains('timed out')) {
+        return 'Network connection interrupted. Please check your internet and try again.';
+      }
+      if (msg.isNotEmpty) return msg;
+      return fallback;
+    }
     final raw = error.toString().trim();
     if (raw.isEmpty) return fallback;
     final lower = raw.toLowerCase();
