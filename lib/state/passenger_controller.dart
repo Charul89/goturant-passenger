@@ -1957,7 +1957,7 @@ class PassengerController extends ChangeNotifier {
     });
     await _db
         .from('rides')
-        .update({'quick_chat': currentList}).eq('id', _activeRide!.id);
+        .update({'quick_chat': list}).eq('id', _activeRide!.id);
     await refreshActiveRide();
   }
 
