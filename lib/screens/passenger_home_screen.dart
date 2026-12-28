@@ -35,7 +35,6 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
   bool _verifyingPay = false;
   int _ratingStars = 5;
   final _reviewCtrl = TextEditingController();
-  String _lastUnavailablePromptKey = '';
   bool _showingSearchExpiredDialog = false;
   String _shownCaptainConfirmRideId = '';
   bool _canFullScreen = true;
@@ -360,52 +359,6 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
       ctrl.refreshActiveRide();
       ctrl.autoVerifyPendingPayments();
     }
-  }
-
-  void _showServiceUnavailableDialog() {
-    if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.warning_amber_rounded,
-              color: Color(0xFFEA580C),
-              size: 46,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Service unavailable',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Fare could not be calculated as no services are found for this route or location.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13.5, color: AppTheme.mutedText, height: 1.4),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: 150,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryYellow,
-                  foregroundColor: AppTheme.charcoal,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Got it!', style: TextStyle(fontWeight: FontWeight.w900)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _checkOverlayPermission() async {
@@ -1842,17 +1795,6 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                 c == VehicleCategory.cabSuv)))
         .toList();
 
-    if (hasRoute && !serviceAvail) {
-      final promptKey =
-          '${ctrl.pickupLatLng.latitude.toStringAsFixed(4)}:${ctrl.dropLatLng!.latitude.toStringAsFixed(4)}:${ctrl.isParcelMode}';
-      if (_lastUnavailablePromptKey != promptKey) {
-        _lastUnavailablePromptKey = promptKey;
-        WidgetsBinding.instance.addPostFrameCallback((_) => _showServiceUnavailableDialog());
-      }
-    } else if (!hasRoute) {
-      _lastUnavailablePromptKey = '';
-    }
-
     return Column(
       children: [
         if (ctrl.activeRouteBanReason != null)
@@ -2020,7 +1962,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                               ),
                             ),
                             Text(
-                              ctrl.dropLatLng == null || !serviceAvail
+                              ctrl.dropLatLng == null
                                   ? '--'
                                   : '₹${ctrl.estimateFareFor(cat)}',
                               style: const TextStyle(
@@ -2073,22 +2015,22 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                     ),
                   ),
                 ),
-              if (!ctrl.isServiceAvailableNearby)
+              if (hasRoute && !serviceAvail)
                 Container(
                   margin: const EdgeInsets.only(top: 6, bottom: 4),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppTheme.dangerRed.withAlpha(25),
+                    color: AppTheme.primaryYellow.withAlpha(35),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.dangerRed),
+                    border: Border.all(color: AppTheme.primaryYellowDark),
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.location_off, color: AppTheme.dangerRed, size: 18),
+                      Icon(Icons.info_outline, color: AppTheme.primaryYellowDark, size: 18),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Service unavailable — 0 free Captains within pickup radius right now. Switch pickup location or check later.',
+                          'Estimated fares shown • 0 free Captains nearby right now. Choose another vehicle or check back in a moment.',
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -2358,19 +2300,9 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  style: hasRoute && !serviceAvail
-                      ? ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFE2E8F0),
-                          foregroundColor: const Color(0xFF475569),
-                        )
-                      : null,
                   onPressed: _booking
                       ? null
                       : () async {
-                          if (hasRoute && !serviceAvail) {
-                            _showServiceUnavailableDialog();
-                            return;
-                          }
                           setState(() => _booking = true);
                           final err = await ctrl.bookRide(
                             parcelSafetyConfirmed: _parcelSafeAck,
@@ -2387,9 +2319,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                   child: Text(
                     !hasRoute
                         ? (ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide'))
-                        : (!serviceAvail
-                            ? 'Service unavailable in area'
-                            : '${ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide')} • ₹$fare'),
+                        : '${ctrl.isParcelMode ? 'Book Parcel' : AppStrings.get(lang, 'bookRide')} • ₹$fare',
                   ),
                 ),
               ),

@@ -248,6 +248,9 @@ class PassengerController extends ChangeNotifier {
   void dismissGpsBanner() {
     _gpsBannerDismissed = true;
     notifyListeners();
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setInt('pass_gps_dismissed_at', DateTime.now().millisecondsSinceEpoch);
+    });
   }
   String get companyUpiId => _companyUpiId;
   String get googlePlacesApiKey => _googlePlacesApiKey;
@@ -439,6 +442,11 @@ class PassengerController extends ChangeNotifier {
       if (savedLang == 'hi') _language = AppLanguage.hi;
       _isDark = prefs.getBool('pass_dark') ?? false;
       _lastPaymentOrderRef = prefs.getString('pass_last_order_ref') ?? '';
+      final gpsSnoozeMs = prefs.getInt('pass_gps_dismissed_at') ?? 0;
+      if (gpsSnoozeMs > 0 &&
+          DateTime.now().millisecondsSinceEpoch - gpsSnoozeMs < 12 * 3600 * 1000) {
+        _gpsBannerDismissed = true;
+      }
 
       _loadSavedPlacesFromPrefs(prefs);
 
@@ -1585,13 +1593,21 @@ class PassengerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetches ONLY Captains who are KYC Approved AND ON DUTY AND FREE.
+  /// Fetches ONLY Captains who are KYC Approved, ON DUTY FREE, and had a live heartbeat within 5 minutes.
   Future<void> refreshFreeCaptains() async {
+    try {
+      await _db.rpc('cleanup_stale_free_captains');
+    } catch (_) {}
+    final cutoffIso = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(minutes: 5))
+        .toIso8601String();
     final rows = await _db
         .from('captains')
         .select('*, profiles:profile_id(full_name, phone)')
         .eq('kyc_status', 'approved')
-        .eq('duty_status', 'free');
+        .eq('duty_status', 'free')
+        .gte('last_online_at', cutoffIso);
 
     _freeCaptains = (rows as List<dynamic>)
         .map((row) => row as Map<String, dynamic>)

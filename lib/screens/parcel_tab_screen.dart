@@ -17,13 +17,23 @@ class ParcelTabScreen extends StatelessWidget {
     required bool isPickup,
   }) async {
     final ctrl = context.read<PassengerController>();
-    final picked = await Navigator.push<bool>(
+    final picked = await Navigator.push<dynamic>(
       context,
       MaterialPageRoute(
         builder: (_) => PlaceSearchScreen(isPickup: isPickup),
       ),
     );
-    if (!isPickup && (picked == true || ctrl.dropLatLng != null)) {
+    if (picked == 'pick_on_map') {
+      ctrl.setBookingType('parcel');
+      if (ctrl.selectedCategory == VehicleCategory.cab ||
+          ctrl.selectedCategory == VehicleCategory.cabNonAc ||
+          ctrl.selectedCategory == VehicleCategory.cabSuv) {
+        ctrl.selectCategory(VehicleCategory.bike);
+      }
+      onGoToRideBooking();
+      return;
+    }
+    if (!isPickup && (picked != null || ctrl.dropLatLng != null)) {
       ctrl.setBookingType('parcel');
       if (ctrl.selectedCategory == VehicleCategory.cab ||
           ctrl.selectedCategory == VehicleCategory.cabNonAc ||

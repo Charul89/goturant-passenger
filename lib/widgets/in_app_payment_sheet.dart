@@ -57,8 +57,8 @@ class _InAppPaymentScreenState extends State<InAppPaymentScreen> {
     final low = url.toLowerCase();
     return low.contains('payment-done') ||
         low.contains('payu_cb=1') ||
-        low.contains('goturantbike.dpdns.org') ||
-        low.contains('goturant.dpdns.org');
+        (low.contains('pay.html') && low.contains('done=1')) ||
+        (low.contains('goturantbike.dpdns.org') && low.contains('payment_done=1'));
   }
 
   Future<void> _launchUpiIntent(String rawUrl) async {

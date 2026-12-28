@@ -128,63 +128,70 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog> {
           ),
         ],
       ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.releaseNotes.trim().isNotEmpty
-                  ? widget.releaseNotes
-                  : '${widget.appTitle} has a new update ready. Update right inside the app without losing any data.',
-              style: const TextStyle(fontSize: 13),
-            ),
-            if (_downloading || _percent > 0) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _statusText,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '$_percent%',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.ecoGreen,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: _percent / 100.0,
-                  minHeight: 10,
-                  backgroundColor: const Color(0xFFE5E7EB),
-                  color: AppTheme.ecoGreen,
-                ),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 10),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                _error!,
-                style: const TextStyle(
-                  color: AppTheme.dangerRed,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                widget.releaseNotes.trim().isNotEmpty
+                    ? widget.releaseNotes
+                    : '${widget.appTitle} has a new update ready. Update right inside the app without losing any data.',
+                style: const TextStyle(fontSize: 13),
               ),
+              if (_downloading || _percent > 0) ...[
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _statusText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        '$_percent%',
+                        softWrap: false,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.ecoGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: _percent / 100.0,
+                    minHeight: 10,
+                    backgroundColor: const Color(0xFFE5E7EB),
+                    color: AppTheme.ecoGreen,
+                  ),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: AppTheme.dangerRed,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -201,7 +208,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog> {
         else
           ElevatedButton(
             onPressed: _downloading ? null : _startDownloadAndInstall,
-            child: Text(_downloading ? 'Downloading $_percent%' : 'Update'),
+            child: Text(_downloading ? 'Wait $_percent%' : 'Update'),
           ),
       ],
     );
