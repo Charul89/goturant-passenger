@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -110,6 +112,12 @@ class PassengerController extends ChangeNotifier {
   bool _initializing = true;
   bool _backendConfigured = false;
   bool _gpsDisabled = false;
+  bool _gpsBannerDismissed = false;
+  bool _useNativeLocationManager = false;
+  bool _triedPlayServicesAccuracyOnce = false;
+  bool _askedLocPermissionOnce = false;
+  bool _gpsUpdating = false;
+  DateTime? _lastAccuracyPromptAt;
   String _supabaseUrl = AppConfig.supabaseUrl;
   String _supabaseAnonKey = AppConfig.supabaseAnonKey;
 
@@ -234,6 +242,11 @@ class PassengerController extends ChangeNotifier {
   String get appliedPromoCode => _appliedPromoCode;
   int get promoDiscountAmount => _promoDiscountAmount;
   bool get gpsDisabled => _gpsDisabled;
+  bool get gpsBannerDismissed => _gpsBannerDismissed;
+  void dismissGpsBanner() {
+    _gpsBannerDismissed = true;
+    notifyListeners();
+  }
   String get companyUpiId => _companyUpiId;
   String get googlePlacesApiKey => _googlePlacesApiKey;
   int get referralBonusAmount => _referralBonusAmount;
@@ -977,29 +990,58 @@ class PassengerController extends ChangeNotifier {
     }
   }
 
-  Future<void> openDeviceLocationSettings() async {
-    try {
-      await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
+  LocationSettings _gpsSettings({
+    bool highAccuracy = true,
+    int distanceFilter = 0,
+    Duration? timeLimit,
+  }) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: highAccuracy ? LocationAccuracy.high : LocationAccuracy.medium,
+        distanceFilter: distanceFilter,
+        forceLocationManager: _useNativeLocationManager || !highAccuracy,
+        timeLimit: timeLimit,
       );
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (enabled) {
+    }
+    return LocationSettings(
+      accuracy: highAccuracy ? LocationAccuracy.high : LocationAccuracy.medium,
+      distanceFilter: distanceFilter,
+      timeLimit: timeLimit,
+    );
+  }
+
+  Future<void> openDeviceLocationSettings() async {
+    _gpsBannerDismissed = false;
+    final serviceInitiallyOn = await Geolocator.isLocationServiceEnabled();
+    if (serviceInitiallyOn) {
+      _lastAccuracyPromptAt = DateTime.now();
+      try {
+        await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 12),
+          ),
+        );
         _gpsDisabled = false;
-        await detectCurrentGpsPickup();
+        _useNativeLocationManager = false;
+        await detectCurrentGpsPickup(userInitiated: true);
+        return;
+      } catch (_) {
+        // User tapped "No, thanks" on Google Location Accuracy while GPS is already ON
+        _useNativeLocationManager = true;
+        _gpsDisabled = false;
+        await detectCurrentGpsPickup(userInitiated: true);
         return;
       }
-    } catch (_) {}
+    }
     await Geolocator.openLocationSettings();
   }
 
   void _ensureGpsStream() {
     if (_gpsSub != null) return;
     _gpsSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
+      locationSettings: _gpsSettings(
+        highAccuracy: !_useNativeLocationManager,
         distanceFilter: 25,
       ),
     ).listen((pos) async {
@@ -1022,17 +1064,47 @@ class PassengerController extends ChangeNotifier {
     }, onError: (_) {});
   }
 
-  Future<void> detectCurrentGpsPickup() async {
+  Future<void> refreshLocationOnResume() async {
+    final now = DateTime.now();
+    if (_lastAccuracyPromptAt != null &&
+        now.difference(_lastAccuracyPromptAt!).inSeconds < 12) {
+      // Returned immediately from Android Location Accuracy ("No, thanks"): switch to native GPS manager cleanly.
+      _useNativeLocationManager = true;
+      return;
+    }
+    final serviceOn = await Geolocator.isLocationServiceEnabled();
+    final wasDisabled = _gpsDisabled;
+    _gpsDisabled = !serviceOn;
+    if (!serviceOn) {
+      notifyListeners();
+      return;
+    }
+    if (wasDisabled ||
+        _pickupName == 'Enable GPS or tap to search pickup' ||
+        _pickupName == 'Tap to search pickup location') {
+      await detectCurrentGpsPickup(userInitiated: false);
+    }
+  }
+
+  Future<void> detectCurrentGpsPickup({bool userInitiated = false}) async {
+    if (_gpsUpdating) return;
+    _gpsUpdating = true;
     bool hasAnchor = false;
+    if (userInitiated) {
+      _gpsBannerDismissed = false;
+    }
     try {
       final serviceOn = await Geolocator.isLocationServiceEnabled();
       _gpsDisabled = !serviceOn;
       if (!serviceOn) {
         notifyListeners();
+        return;
       }
 
       LocationPermission perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
+      if (perm == LocationPermission.denied &&
+          (userInitiated || !_askedLocPermissionOnce)) {
+        _askedLocPermissionOnce = true;
         perm = await Geolocator.requestPermission();
       }
       if (perm == LocationPermission.denied ||
@@ -1056,18 +1128,28 @@ class PassengerController extends ChangeNotifier {
       }
 
       Position? pos;
-      try {
+      final allowPlayServicesPrompt =
+          !_useNativeLocationManager && (!_triedPlayServicesAccuracyOnce || userInitiated);
+      if (allowPlayServicesPrompt) {
+        _triedPlayServicesAccuracyOnce = true;
+        _lastAccuracyPromptAt = DateTime.now();
+        try {
+          pos = await Geolocator.getCurrentPosition(
+            locationSettings: _gpsSettings(
+              highAccuracy: true,
+              timeLimit: const Duration(seconds: 12),
+            ),
+          );
+        } catch (_) {
+          // User likely tapped "No, thanks" on Google Location Accuracy or Fused timed out.
+          _useNativeLocationManager = true;
+        }
+      }
+      if (pos == null) {
         pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 15),
-          ),
-        );
-      } catch (_) {
-        pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 10),
+          locationSettings: _gpsSettings(
+            highAccuracy: false,
+            timeLimit: const Duration(seconds: 10),
           ),
         );
       }
@@ -1084,10 +1166,12 @@ class PassengerController extends ChangeNotifier {
       unawaited(_syncPickupGeoDetails());
       notifyListeners();
     } catch (_) {
-      if (!hasAnchor) {
+      if (!hasAnchor && _pickupName == 'Detecting current GPS...') {
         _pickupName = 'Tap to search pickup location';
         notifyListeners();
       }
+    } finally {
+      _gpsUpdating = false;
     }
   }
 
@@ -1869,11 +1953,11 @@ class PassengerController extends ChangeNotifier {
     list.add({
       'sender': 'passenger',
       'text': text.trim(),
-      'at': DateTime.now().toIso8601String(),
+      'at': DateTime.now().toUtc().toIso8601String(),
     });
     await _db
         .from('rides')
-        .update({'quick_chat': list}).eq('id', _activeRide!.id);
+        .update({'quick_chat': currentList}).eq('id', _activeRide!.id);
     await refreshActiveRide();
   }
 
@@ -2257,7 +2341,7 @@ class PassengerController extends ChangeNotifier {
         'status': 'cancelled',
         'cancelled_by': cancelledBy,
         'cancel_reason': reason,
-        'cancelled_at': DateTime.now().toIso8601String(),
+        'cancelled_at': DateTime.now().toUtc().toIso8601String(),
       }).eq('id', ride.id);
       if (ride.captainId != null) {
         await _db

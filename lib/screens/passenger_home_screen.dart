@@ -356,7 +356,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       final ctrl = context.read<PassengerController>();
-      ctrl.detectCurrentGpsPickup();
+      ctrl.refreshLocationOnResume();
       ctrl.refreshActiveRide();
       ctrl.autoVerifyPendingPayments();
     }
@@ -1257,7 +1257,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                       foregroundColor:
                           ctrl.isDark ? AppTheme.primaryYellow : AppTheme.charcoal,
                       onPressed: () async {
-                        await ctrl.detectCurrentGpsPickup();
+                        await ctrl.detectCurrentGpsPickup(userInitiated: true);
                         _mapController.move(ctrl.pickupLatLng, 15);
                       },
                       child: const Icon(Icons.my_location),
@@ -1351,7 +1351,7 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
               ),
             ),
           ],
-          if (ctrl.gpsDisabled) ...[
+          if (ctrl.gpsDisabled && !ctrl.gpsBannerDismissed) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(12),
@@ -1360,23 +1360,40 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppTheme.primaryYellowDark),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.gps_off, color: AppTheme.primaryYellowDark),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'Phone GPS is OFF. Turn ON location for accurate live pickup.',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
+                  const Row(
+                    children: [
+                      Icon(Icons.gps_off, color: AppTheme.primaryYellowDark),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Phone GPS is OFF. Turn ON location for accurate live pickup.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
-                  TextButton(
-                    onPressed: ctrl.openDeviceLocationSettings,
-                    child: const Text('Turn On'),
-                  ),
-                  IconButton(
-                    onPressed: ctrl.detectCurrentGpsPickup,
-                    icon: const Icon(Icons.refresh),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: ctrl.dismissGpsBanner,
+                        child: const Text('Not now'),
+                      ),
+                      const SizedBox(width: 6),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: ctrl.openDeviceLocationSettings,
+                        child: const Text('Turn On'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -2773,110 +2790,168 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
 
   Widget _buildCompletedPaymentPanel(
       PassengerController ctrl, LiveRide ride) {
+    final cardBg = ctrl.isDark ? AppTheme.darkCard : const Color(0xFFF8FAFC);
+    final borderClr = ctrl.isDark ? Colors.white12 : const Color(0xFFE2E8F0);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.check_circle, color: AppTheme.ecoGreen, size: 28),
-              SizedBox(width: 8),
-              Text(
-                'Ride Completed • Payment Summary',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+              const Icon(Icons.check_circle, color: AppTheme.ecoGreen, size: 26),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Ride Completed • Payment Summary',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryYellow.withAlpha(45),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.primaryYellowDark),
+                ),
+                child: Text(
+                  ride.rideCode,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Text('Booked Distance: ${ride.distanceKm} km'),
-          if (ride.actualDistanceKm != null)
-            Text('Actual Distance Traveled: ${ride.actualDistanceKm} km'),
-          if (ride.extraKmFare > 0)
-            Text(
-              'Over-KM Extra Charge: +₹${ride.extraKmFare}',
-              style: const TextStyle(
-                  color: AppTheme.dangerRed, fontWeight: FontWeight.w800),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: borderClr),
             ),
-          const Divider(height: 18),
-          Text(
-            'Final Total: ₹${ride.finalFare}',
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Booked Distance', style: TextStyle(fontSize: 12.5, color: AppTheme.mutedText)),
+                    Text('${ride.distanceKm} km', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                if (ride.actualDistanceKm != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Actual Distance', style: TextStyle(fontSize: 12.5, color: AppTheme.mutedText)),
+                      Text('${ride.actualDistanceKm} km', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ],
+                if (ride.extraKmFare > 0) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Over-KM Extra Charge', style: TextStyle(fontSize: 12.5, color: AppTheme.dangerRed, fontWeight: FontWeight.w700)),
+                      Text('+₹${ride.extraKmFare}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppTheme.dangerRed)),
+                    ],
+                  ),
+                ],
+                const Divider(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Final Total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    Text(
+                      '₹${ride.finalFare}',
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppTheme.ecoGreen),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           const Text(
-            'Pay online via Verified Gateway below (auto-verifies with bank):',
+            'Pay online via Verified Gateway or ask Captain to switch to Cash:',
             style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
           ),
           const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () async {
+                final res = await ctrl.createOnlinePaymentOrder(
+                  amount: ride.finalFare,
+                  purpose: ride.isParcel ? 'parcel_payment' : 'ride_payment',
+                  rideId: ride.id,
+                );
+                if (res.error != null) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(res.error!)));
+                  }
+                  return;
+                }
+                if (res.paymentUrl != null && mounted) {
+                  await InAppPaymentScreen.open(
+                    context,
+                    paymentUrl: res.paymentUrl!,
+                    title: 'Pay ₹${ride.finalFare}',
+                  );
+                  if (mounted) {
+                    final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
+                    if (mounted && ok) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Payment Verified! Thank you for riding GoTurant.'),
+                        ),
+                      );
+                    }
+                  }
+                }
+              },
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text('Pay ₹${ride.finalFare} Online'),
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final res = await ctrl.createOnlinePaymentOrder(
-                      amount: ride.finalFare,
-                      purpose: ride.isParcel ? 'parcel_payment' : 'ride_payment',
-                      rideId: ride.id,
-                    );
-                    if (res.error != null) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(res.error!)));
-                      }
-                      return;
-                    }
-                    if (res.paymentUrl != null && mounted) {
-                      await InAppPaymentScreen.open(
-                        context,
-                        paymentUrl: res.paymentUrl!,
-                        title: 'Pay ₹${ride.finalFare}',
-                      );
-                      if (mounted) {
-                        final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
-                        if (mounted && ok) {
+                child: OutlinedButton(
+                  onPressed: _verifyingPay
+                      ? null
+                      : () async {
+                          setState(() => _verifyingPay = true);
+                          final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
+                          if (!mounted) return;
+                          setState(() => _verifyingPay = false);
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Payment Verified! Thank you for riding GoTurant.'),
+                            SnackBar(
+                              content: Text(ok
+                                  ? 'Payment Verified! Thank you for riding GoTurant.'
+                                  : 'Online payment not verified yet. If paying Cash, tell Captain to switch to Cash.'),
                             ),
                           );
-                        }
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: Text('Pay ₹${ride.finalFare} Online'),
+                        },
+                  child: Text(_verifyingPay ? 'Checking...' : 'Verify Paid'),
                 ),
               ),
               const SizedBox(width: 8),
-              OutlinedButton(
-                onPressed: _verifyingPay
-                    ? null
-                    : () async {
-                        setState(() => _verifyingPay = true);
-                        final ok = await ctrl.verifyPaymentOrder(rideId: ride.id);
-                        if (!mounted) return;
-                        setState(() => _verifyingPay = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(ok
-                                ? 'Payment Verified! Thank you for riding GoTurant.'
-                                : 'Online payment not verified yet. If paying Cash, tell Captain to switch to Cash.'),
-                          ),
-                        );
-                      },
-                child: Text(_verifyingPay ? 'Checking...' : 'Verify Paid'),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: ctrl.dismissCompletedPaymentPanel,
+                  icon: const Icon(Icons.home_outlined, size: 17),
+                  label: const Text('Back to Home', overflow: TextOverflow.ellipsis),
+                ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: ctrl.dismissCompletedPaymentPanel,
-              icon: const Icon(Icons.home_outlined, size: 18),
-              label: const Text('Done / Back to Home'),
-            ),
           ),
           const Divider(height: 16),
           const Text(
