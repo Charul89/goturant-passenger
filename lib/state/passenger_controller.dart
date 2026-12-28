@@ -152,6 +152,7 @@ class PassengerController extends ChangeNotifier {
   String _latestVersion = AppConfig.appVersionName;
   int _latestVersionCode = AppConfig.appVersionCode;
   String _apkUrl = '';
+  String _captainApkUrl = '';
   String _playStoreUrl = '';
   String _releaseNotes = '';
   bool _otaDismissed = false;
@@ -202,6 +203,7 @@ class PassengerController extends ChangeNotifier {
   List<Map<String, dynamic>> _topupRequests = [];
   List<Map<String, dynamic>> _availablePromos = [];
   List<Map<String, dynamic>> _supportTickets = [];
+  List<Map<String, dynamic>> _notifications = [];
   List<OsmPlaceResult> _localPlaces = [];
   List<OsmPlaceResult> _popularPlaces = [];
   List<SavedPlace> _recentPlaces = [];
@@ -260,6 +262,9 @@ class PassengerController extends ChangeNotifier {
     if (_playStoreUrl.isNotEmpty) return _playStoreUrl;
     return AppConfig.websiteUrl;
   }
+  String get captainDownloadUrl =>
+      _captainApkUrl.isNotEmpty ? _captainApkUrl : AppConfig.websiteUrl;
+  List<Map<String, dynamic>> get notifications => _notifications;
   String get supportEmail => _supportEmail;
   String get supportPhone => _supportPhone;
   String get officeAddress => _officeAddress;
@@ -937,7 +942,11 @@ class PassengerController extends ChangeNotifier {
     );
   }
 
-  Future<void> checkBroadcastNotifications() async {
+  Future<void> loadNotifications() async {
+    await checkBroadcastNotifications(suppressBanner: true);
+  }
+
+  Future<void> checkBroadcastNotifications({bool suppressBanner = false}) async {
     if (_profile == null || !_backendConfigured) return;
     try {
       var q = _db
@@ -945,19 +954,29 @@ class PassengerController extends ChangeNotifier {
           .select()
           .inFilter('target_role', ['all', 'passenger', 'single'])
           .order('created_at', ascending: false)
-          .limit(3);
+          .limit(15);
       final rows = await q;
-      if ((rows as List).isEmpty) return;
-      final first = Map<String, dynamic>.from(rows.first as Map);
-      final createdAt = (first['created_at'] ?? '').toString();
-      if (createdAt.isEmpty || createdAt == _lastBroadcastIso) return;
-      final isFirstBoot = _lastBroadcastIso.isEmpty;
-      _lastBroadcastIso = createdAt;
-      if (isFirstBoot) return;
-      if (first['target_role'] == 'single' &&
-          first['target_profile_id']?.toString() != _profile!.id) {
+      final list = List<Map<String, dynamic>>.from(rows as List).where((n) {
+        if (n['target_role'] == 'single') {
+          return n['target_profile_id']?.toString() == _profile!.id;
+        }
+        return true;
+      }).toList();
+      _notifications = list;
+      if (list.isEmpty) {
+        notifyListeners();
         return;
       }
+      final first = list.first;
+      final createdAt = (first['created_at'] ?? '').toString();
+      if (createdAt.isEmpty || createdAt == _lastBroadcastIso) {
+        notifyListeners();
+        return;
+      }
+      final isFirstBoot = _lastBroadcastIso.isEmpty;
+      _lastBroadcastIso = createdAt;
+      notifyListeners();
+      if (isFirstBoot || suppressBanner) return;
       await NativeBridgeService.showBigBroadcast(
         title: (first['title'] ?? 'GoTurant').toString(),
         body: (first['body'] ?? '').toString(),
@@ -1229,6 +1248,144 @@ class PassengerController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<String?> saveExtendedProfile({
+    required String fullName,
+    required String email,
+    required String gender,
+    required String dob,
+    List<Map<String, String>>? emergencyContacts,
+  }) async {
+    if (_profile == null) return 'Not logged in.';
+    try {
+      final contactsUpdated = emergencyContacts != null;
+      final list = emergencyContacts ?? _profile!.emergencyContacts;
+      final primaryName = list.isNotEmpty
+          ? (list.first['name'] ?? '')
+          : (contactsUpdated ? '' : _profile!.emergencyContactName);
+      final primaryPhone = list.isNotEmpty
+          ? (list.first['phone'] ?? '')
+          : (contactsUpdated ? '' : _profile!.emergencyContactPhone);
+      final updated = await _db
+          .from('profiles')
+          .update({
+            'full_name': fullName.trim(),
+            if (email.trim().isNotEmpty) 'email': email.trim(),
+            'gender': gender,
+            'dob': dob.trim(),
+            'emergency_contact_name': primaryName.trim(),
+            'emergency_contact_phone': primaryPhone.trim(),
+            'emergency_contacts': list,
+          })
+          .eq('id', _profile!.id)
+          .select()
+          .single();
+      _profile = PassengerProfile.fromJson(updated);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return friendlyErrorMessage(e, fallback: 'Could not update profile.');
+    }
+  }
+
+  Future<String?> addEmergencyContact(String name, String phone) async {
+    if (_profile == null) return 'Not logged in.';
+    final cleanName = name.trim();
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (cleanName.isEmpty || digits.length < 10) {
+      return 'Enter contact name and valid 10-digit mobile number.';
+    }
+    final cleanPhone = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+    final current = List<Map<String, String>>.from(_profile!.emergencyContacts);
+    if (current.isEmpty && _profile!.emergencyContactPhone.isNotEmpty) {
+      current.add({
+        'name': _profile!.emergencyContactName.isNotEmpty
+            ? _profile!.emergencyContactName
+            : 'Emergency Contact',
+        'phone': _profile!.emergencyContactPhone,
+      });
+    }
+    current.removeWhere((c) => c['phone'] == cleanPhone);
+    current.insert(0, {'name': cleanName, 'phone': cleanPhone});
+    return saveExtendedProfile(
+      fullName: _profile!.fullName,
+      email: _profile!.email,
+      gender: _profile!.gender,
+      dob: _profile!.dob,
+      emergencyContacts: current,
+    );
+  }
+
+  Future<String?> removeEmergencyContact(int index) async {
+    if (_profile == null) return 'Not logged in.';
+    final current = List<Map<String, String>>.from(_profile!.emergencyContacts);
+    if (current.isEmpty && index == 0 && _profile!.emergencyContactPhone.isNotEmpty) {
+      return saveExtendedProfile(
+        fullName: _profile!.fullName,
+        email: _profile!.email,
+        gender: _profile!.gender,
+        dob: _profile!.dob,
+        emergencyContacts: const [],
+      );
+    }
+    if (index < 0 || index >= current.length) return null;
+    current.removeAt(index);
+    return saveExtendedProfile(
+      fullName: _profile!.fullName,
+      email: _profile!.email,
+      gender: _profile!.gender,
+      dob: _profile!.dob,
+      emergencyContacts: current,
+    );
+  }
+
+  Future<void> toggleAlwaysUseCoins(bool enabled) async {
+    if (_profile == null) return;
+    try {
+      final updated = await _db
+          .from('profiles')
+          .update({'always_use_coins': enabled})
+          .eq('id', _profile!.id)
+          .select()
+          .single();
+      _profile = PassengerProfile.fromJson(updated);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<String?> activatePowerPassWithWallet({int price = 99}) async {
+    if (_profile == null) return 'Please login first.';
+    try {
+      final res = await _db.rpc('activate_passenger_power_pass_atomic', params: {
+        'p_profile_id': _profile!.id,
+        'p_price': price,
+      });
+      if (res != null && res.toString() == 'OK') {
+        await refreshHistoryAndWallet();
+        return null;
+      }
+      return res?.toString() ?? 'Could not activate Power Pass.';
+    } catch (e) {
+      return friendlyErrorMessage(
+        e,
+        fallback: 'Could not activate Power Pass right now.',
+      );
+    }
+  }
+
+  Future<void> swapPickupAndDrop() async {
+    if (_dropLatLng == null) return;
+    final oldPickPt = _pickupLatLng;
+    final oldPickName = _pickupName;
+    _pickupLatLng = _dropLatLng!;
+    _pickupName = _dropName;
+    _dropLatLng = oldPickPt;
+    _dropName = oldPickName;
+    await _recomputeRoute();
+    unawaited(_syncPickupGeoDetails());
+    unawaited(_syncDropGeoDetails(_dropLatLng!));
+    notifyListeners();
+  }
+
   Future<void> savePlaceLabel(String slot, SavedPlace place) async {
     if (_profile == null) return;
     final col = slot == 'work' ? 'saved_work' : 'saved_home';
@@ -1346,6 +1503,7 @@ class PassengerController extends ChangeNotifier {
               AppConfig.appVersionCode)
           .toInt();
       _apkUrl = (settings['passenger_apk_url'] ?? '').toString();
+      _captainApkUrl = (settings['captain_apk_url'] ?? '').toString();
       _playStoreUrl = (settings['passenger_play_store_url'] ?? '').toString();
       _releaseNotes = (settings['passenger_release_notes'] ?? '').toString();
       _supportEmail =
@@ -1529,6 +1687,19 @@ class PassengerController extends ChangeNotifier {
     );
   }
 
+  int powerPassDiscountFor(VehicleCategory cat, int subtotal) {
+    if (_profile?.hasActivePowerPass != true) return 0;
+    if (isParcelMode || _isCab(cat)) return 0;
+    return ((subtotal * 15) / 100).round();
+  }
+
+  int coinsDiscountFor(int fareAfterPromoAndPass) {
+    if (_profile?.alwaysUseCoins != true) return 0;
+    final bal = _profile?.coins ?? 0;
+    if (bal <= 0 || fareAfterPromoAndPass <= 10) return 0;
+    return min(bal, min(15, fareAfterPromoAndPass - 10));
+  }
+
   (int, int) estimateFareWithBreakdown(VehicleCategory cat) {
     if (_dropLatLng == null) return (0, 0);
     final rule = effectiveRuleFor(cat);
@@ -1544,7 +1715,11 @@ class PassengerController extends ChangeNotifier {
     final nightExtra = isNightChargeActive
         ? ((base * _nightExtraPercent) / 100.0).round()
         : 0;
-    final total = base + nightExtra - _promoDiscountAmount;
+    final subtotal = base + nightExtra;
+    final passDisc = powerPassDiscountFor(cat, subtotal);
+    final afterPassPromo = (subtotal - passDisc - _promoDiscountAmount).clamp(10, 25000);
+    final coinDisc = coinsDiscountFor(afterPassPromo);
+    final total = afterPassPromo - coinDisc;
     return (total < 10 ? 10 : total, nightExtra);
   }
 
@@ -1658,7 +1833,7 @@ class PassengerController extends ChangeNotifier {
     if (rule == null) return 'Pricing rules not loaded from server.';
 
     if (!isVehicleDistanceAllowed(_selectedCategory)) {
-      return 'Trip distance (${_distanceKm.toStringAsFixed(1)} km) is above the ${rule.maxTripDistanceKm.round()} km limit for ${_selectedCategory.displayName}. Please choose Mini Cab for long trips.';
+      return 'Trip distance (${_distanceKm.toStringAsFixed(1)} km) is above the ${rule.maxTripDistanceKm.round()} km limit for ${_selectedCategory.displayName}. Please choose Cab AC or Cab SUV for long trips.';
     }
 
     if (isParcelMode) {
@@ -1685,7 +1860,22 @@ class PassengerController extends ChangeNotifier {
     final breakdown = estimateFareWithBreakdown(_selectedCategory);
     final nightFare = breakdown.$2;
     final finalFare = breakdown.$1.clamp(10, 25000);
-    final rawFare = (finalFare - nightFare + _promoDiscountAmount).clamp(10, 25000);
+    final rawSubtotal =
+        rule.estimateFare(
+          _distanceKm,
+          isSharedERickshaw: !isParcelMode &&
+              _selectedCategory == VehicleCategory.eRickshaw &&
+              _isSharedERickshaw,
+          isParcel: isParcelMode,
+          surgeEnabled: _surgeEnabled,
+          maxSurgeCap: _maxSurgeMultiplier,
+        ) +
+        nightFare;
+    final passDisc = powerPassDiscountFor(_selectedCategory, rawSubtotal);
+    final afterPassPromo =
+        (rawSubtotal - passDisc - _promoDiscountAmount).clamp(10, 25000);
+    final coinsApplied = coinsDiscountFor(afterPassPromo);
+    final rawFare = (rawSubtotal - nightFare).clamp(10, 25000);
 
     if (_paymentMethod == 'wallet' && _profile!.walletBalance < finalFare) {
       return 'Insufficient Wallet balance (₹${_profile!.walletBalance}). Please add money or choose Cash/UPI.';
@@ -1722,7 +1912,8 @@ class PassengerController extends ChangeNotifier {
         'distance_km': _distanceKm,
         'estimated_fare': rawFare,
         'night_fare': nightFare,
-        'discount_amount': _promoDiscountAmount,
+        'discount_amount': _promoDiscountAmount + passDisc + coinsApplied,
+        'coins_used': coinsApplied,
         'final_fare': finalFare,
         'surge_multiplier': surgeApplied,
         'commission_amount': commission,
@@ -1747,6 +1938,14 @@ class PassengerController extends ChangeNotifier {
         'status': 'searching',
       }).select().single();
 
+      if (coinsApplied > 0) {
+        try {
+          await _db.rpc('deduct_passenger_coins_atomic', params: {
+            'p_profile_id': _profile!.id,
+            'p_coins': coinsApplied,
+          });
+        } catch (_) {}
+      }
       try {
         await _db.rpc('dispatch_assign_next_captain', params: {
           'p_ride_id': inserted['id'],

@@ -157,7 +157,7 @@ class ServicesPassScreen extends StatelessWidget {
                 onPressed: () async {
                   final res = await ctrl.createOnlinePaymentOrder(
                     amount: 99,
-                    purpose: 'passenger_wallet_topup',
+                    purpose: 'power_pass_purchase',
                   );
                   if (res.error != null) {
                     if (context.mounted) {

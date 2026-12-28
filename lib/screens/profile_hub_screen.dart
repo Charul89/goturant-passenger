@@ -6,22 +6,27 @@ import '../services/native_bridge_service.dart';
 import '../services/permission_service.dart';
 import '../state/passenger_controller.dart';
 import '../widgets/help_pill_button.dart';
+import '../widgets/vehicle_art.dart';
 import 'order_details_screen.dart';
+import 'rapido_profile_pages.dart';
 
 class ProfileHubScreen extends StatelessWidget {
   final VoidCallback onOpenWallet;
   final VoidCallback onOpenServices;
+  final VoidCallback? onBookRide;
 
   const ProfileHubScreen({
     super.key,
     required this.onOpenWallet,
     required this.onOpenServices,
+    this.onBookRide,
   });
 
   @override
   Widget build(BuildContext context) {
     final ctrl = context.watch<PassengerController>();
     final p = ctrl.profile;
+    final hasPowerPass = p?.hasActivePowerPass == true;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -42,14 +47,14 @@ class ProfileHubScreen extends StatelessWidget {
                   child: Icon(Icons.person, color: AppTheme.charcoal),
                 ),
                 title: Text(
-                  p?.fullName ?? 'Passenger',
+                  p?.fullName.isNotEmpty == true ? p!.fullName : 'Passenger',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: Text(p?.phone ?? ''),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const _SettingsScreen()),
+                  MaterialPageRoute(builder: (_) => const ProfileDetailsScreen()),
                 ),
               ),
               const Divider(height: 1),
@@ -60,6 +65,18 @@ class ProfileHubScreen extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 trailing: const Icon(Icons.chevron_right),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('My Passenger Rating'),
+                    content: Text(
+                      'Your current rating is ${(p?.rating ?? 5.0).toStringAsFixed(2)} ★.\nBeing ready at Pickup Point and polite with Captains keeps your score at 5.00!',
+                    ),
+                    actions: [
+                      ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Great')),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -75,15 +92,13 @@ class ProfileHubScreen extends StatelessWidget {
           ),
         ),
         _MenuRow(
-          icon: Icons.rate_review_outlined,
-          title: 'Share App Feedback',
-          subtitle: 'Rate your experience or suggest improvements',
-          onTap: () => _showFeedbackSheet(context, ctrl),
-        ),
-        _MenuRow(
-          icon: Icons.account_balance_wallet_outlined,
-          title: 'Payment & Wallet',
-          onTap: onOpenWallet,
+          icon: Icons.payments_outlined,
+          title: 'Payment',
+          subtitle: 'Wallet: ₹${p?.walletBalance ?? 0} • Pay at Drop / UPI / Passbook',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PaymentsHubScreen()),
+          ),
         ),
         _MenuRow(
           icon: Icons.history,
@@ -95,10 +110,11 @@ class ProfileHubScreen extends StatelessWidget {
         ),
         _MenuRow(
           icon: Icons.verified_user_outlined,
-          title: 'Safety & SOS Contacts',
+          title: 'Safety',
+          subtitle: '24x7 Toolkit & Trusted Emergency Contacts',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => const _SettingsScreen()),
+            MaterialPageRoute(builder: (_) => const SafetyToolkitScreen()),
           ),
         ),
         _MenuRow(
@@ -106,29 +122,46 @@ class ProfileHubScreen extends StatelessWidget {
           title: 'Refer and Earn',
           subtitle:
               'Get ₹${ctrl.referralBonusAmount} after ${ctrl.referralRequiredRides} ride(s) • Code: ${p?.referralCode ?? "GT50"}',
-          onTap: () {
-            final code = p?.referralCode ?? 'GT50';
-            final msg = Uri.encodeComponent(
-              'Join GoTurant for affordable E-Rickshaw, Auto, Bike & Cab rides! Use my referral code $code when signing up (₹${ctrl.referralBonusAmount} reward on completing ${ctrl.referralRequiredRides} rides)!\n\nBook Online / Download App: https://goturant.dpdns.org/?ref=$code',
-            );
-            launchUrl(Uri.parse('https://wa.me/?text=$msg'),
-                mode: LaunchMode.externalApplication);
-          },
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ReferFriendsScreen()),
+          ),
         ),
         _MenuRow(
           icon: Icons.emoji_events_outlined,
-          title: 'My Rewards & Coupons',
+          title: 'My Rewards',
           onTap: () => _showRewardsDialog(context, ctrl),
         ),
         _MenuRow(
           icon: Icons.confirmation_number_outlined,
           title: 'Power Pass',
-          onTap: onOpenServices,
+          subtitle: hasPowerPass ? 'Active ✓ (15% OFF Rides)' : 'Save 15% on local rides',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PowerPassDetailScreen(onBookRide: onBookRide ?? onOpenServices),
+            ),
+          ),
         ),
         _MenuRow(
           icon: Icons.monetization_on_outlined,
           title: 'GoTurant Coins (${p?.coins ?? 0})',
-          onTap: onOpenServices,
+          subtitle: p?.alwaysUseCoins == true ? 'Auto-apply ON • 1 Coin = ₹1' : '1 Coin = ₹1 on rides',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const CoinsScreen()),
+          ),
+        ),
+        _MenuRow(
+          icon: Icons.notifications_none_rounded,
+          title: 'Notifications',
+          onTap: () {
+            ctrl.loadNotifications();
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const NotificationsInboxScreen()),
+            );
+          },
         ),
         _MenuRow(
           icon: Icons.shield_outlined,
@@ -141,17 +174,9 @@ class ProfileHubScreen extends StatelessWidget {
           ),
         ),
         _MenuRow(
-          icon: Icons.support_agent_outlined,
-          title: 'Contact Us (${ctrl.supportPhone})',
-          subtitle: '${ctrl.supportEmail} • ${ctrl.officeAddress}',
-          onTap: () => showGoTurantHelpSheet(
-            context: context,
-            supportEmail: ctrl.supportEmail,
-            supportPhone: ctrl.supportPhone,
-            officeAddress: ctrl.officeAddress,
-            sourceScreen: 'passenger_profile_contact',
-            onSubmitTicket: ctrl.submitSupportTicket,
-          ),
+          icon: Icons.rate_review_outlined,
+          title: 'Share App Feedback',
+          onTap: () => _showFeedbackSheet(context, ctrl),
         ),
         _MenuRow(
           icon: Icons.settings_outlined,
@@ -159,6 +184,52 @@ class ProfileHubScreen extends StatelessWidget {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const _SettingsScreen()),
+          ),
+        ),
+
+        const SizedBox(height: 14),
+        // Earn Money With GoTurant — Become a Captain banner
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () {
+            final uri = Uri.tryParse(ctrl.captainDownloadUrl);
+            if (uri != null) {
+              launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: ctrl.isDark
+                    ? const [Color(0xFF27272A), Color(0xFF1F2937)]
+                    : const [Color(0xFFFEF3C7), Color(0xFFFEF9C3)],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.primaryYellowDark),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Earn money with GoTurant',
+                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Become a Captain & earn daily!',
+                        style: TextStyle(fontSize: 13, color: AppTheme.mutedText, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const GoTurantOvalBadge(label: 'Captain', fontSize: 14),
+              ],
+            ),
           ),
         ),
       ],
@@ -178,18 +249,15 @@ class ProfileHubScreen extends StatelessWidget {
             else
               for (final pr in ctrl.availablePromos)
                 ListTile(
-                  leading: const Icon(Icons.local_offer,
-                      color: AppTheme.ecoGreen),
+                  leading: const Icon(Icons.local_offer, color: AppTheme.ecoGreen),
                   title: Text((pr['code'] ?? '').toString(),
                       style: const TextStyle(fontWeight: FontWeight.w900)),
-                  subtitle: Text(
-                      '${pr['discount_percent']}% OFF up to ₹${pr['max_discount']}'),
+                  subtitle: Text('${pr['discount_percent']}% OFF up to ₹${pr['max_discount']}'),
                 ),
           ],
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],
       ),
     );
@@ -327,13 +395,12 @@ class _MenuRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       children: [
         ListTile(
-          leading: Icon(icon, color: AppTheme.charcoal),
-          title: Text(title,
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          leading: Icon(icon, color: isDark ? Colors.white70 : AppTheme.charcoal),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           subtitle: subtitle != null
               ? Text(subtitle!,
                   style: const TextStyle(
@@ -386,9 +453,7 @@ class _MyRidesScreen extends StatelessWidget {
                     child: ListTile(
                       onTap: () => Navigator.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (_) => OrderDetailsScreen(ride: r),
-                        ),
+                        MaterialPageRoute(builder: (_) => OrderDetailsScreen(ride: r)),
                       ),
                       title: Text(
                         '${isParcel ? '📦 ' : ''}${r['pickup_name']} → ${r['drop_name']}',
@@ -404,8 +469,7 @@ class _MyRidesScreen extends StatelessWidget {
                         children: [
                           Text(
                             '₹${r['final_fare']}',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w900, fontSize: 16),
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                           ),
                           const SizedBox(width: 4),
                           const Icon(Icons.chevron_right, size: 18, color: AppTheme.mutedText),
@@ -429,14 +493,17 @@ class _HelpSupportScreen extends StatefulWidget {
 }
 
 class _HelpSupportScreenState extends State<_HelpSupportScreen> {
+  final _searchCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
   late String _topic;
+  String _searchQuery = '';
   bool _sending = false;
 
   static const _topics = [
     'Ride fare related Issues',
     'Captain and Vehicle related issues',
     'Pass and Payment related Issues',
+    'Parcel Related Issues',
     'Claims & Trip Insurance',
     'Other Topics',
   ];
@@ -449,6 +516,7 @@ class _HelpSupportScreenState extends State<_HelpSupportScreen> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
   }
@@ -456,20 +524,67 @@ class _HelpSupportScreenState extends State<_HelpSupportScreen> {
   @override
   Widget build(BuildContext context) {
     final ctrl = context.watch<PassengerController>();
+    final visibleTopics = _topics.where((t) {
+      if (_searchQuery.trim().isEmpty) return true;
+      return t.toLowerCase().contains(_searchQuery.trim().toLowerCase());
+    }).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Help & Support Tickets')),
+      appBar: AppBar(
+        title: const Text('Help'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Chip(
+              avatar: const Icon(Icons.confirmation_number_outlined, size: 15),
+              label: Text('Tickets (${ctrl.supportTickets.length})',
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Raise a Support Ticket',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const Text('Help topics', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           const SizedBox(height: 10),
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Search Help Topics',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: Column(
+              children: [
+                for (int i = 0; i < visibleTopics.length; i++) ...[
+                  ListTile(
+                    leading: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: AppTheme.primaryYellow.withAlpha(55),
+                      child: const Icon(Icons.support_agent, size: 17, color: AppTheme.charcoal),
+                    ),
+                    title: Text(visibleTopics[i], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                    trailing: _topic == visibleTopics[i]
+                        ? const Icon(Icons.check_circle, color: AppTheme.ecoGreen, size: 19)
+                        : const Icon(Icons.chevron_right, size: 19),
+                    onTap: () => setState(() => _topic = visibleTopics[i]),
+                  ),
+                  if (i != visibleTopics.length - 1) const Divider(height: 1),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Raise a Support Ticket',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             value: _topics.contains(_topic) ? _topic : _topics.last,
-            items: _topics
-                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                .toList(),
+            items: _topics.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
             onChanged: (v) {
               if (v != null) setState(() => _topic = v);
             },
@@ -478,8 +593,7 @@ class _HelpSupportScreenState extends State<_HelpSupportScreen> {
           TextField(
             controller: _descCtrl,
             maxLines: 3,
-            decoration:
-                const InputDecoration(hintText: 'Describe your issue...'),
+            decoration: const InputDecoration(hintText: 'Describe your issue...'),
           ),
           const SizedBox(height: 12),
           ElevatedButton(
@@ -495,17 +609,14 @@ class _HelpSupportScreenState extends State<_HelpSupportScreen> {
                       setState(() => _sending = false);
                       if (err == null) _descCtrl.clear();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(
-                                err ?? 'Ticket sent to GoTurant Office Admin!')),
+                        SnackBar(content: Text(err ?? 'Ticket sent to GoTurant Office Admin!')),
                       );
                     }
                   },
             child: Text(_sending ? 'Sending...' : 'Submit Ticket'),
           ),
           const SizedBox(height: 20),
-          const Text('Your Tickets',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const Text('Your Tickets', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           for (final t in ctrl.supportTickets)
             Card(
@@ -531,193 +642,205 @@ class _HelpSupportScreenState extends State<_HelpSupportScreen> {
   }
 }
 
-class _SettingsScreen extends StatefulWidget {
+class _SettingsScreen extends StatelessWidget {
   const _SettingsScreen();
-
-  @override
-  State<_SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<_SettingsScreen> {
-  final _nameCtrl = TextEditingController();
-  final _emgNameCtrl = TextEditingController();
-  final _emgPhoneCtrl = TextEditingController();
-  bool _loaded = false;
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _emgNameCtrl.dispose();
-    _emgPhoneCtrl.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final ctrl = context.watch<PassengerController>();
     final p = ctrl.profile;
-    if (p != null && !_loaded) {
-      _nameCtrl.text = p.fullName;
-      _emgNameCtrl.text = p.emergencyContactName;
-      _emgPhoneCtrl.text = p.emergencyContactPhone;
-      _loaded = true;
-    }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings & Safety')),
+      appBar: AppBar(
+        title: const Text('Settings'),
+        actions: [
+          HelpPillButton(
+            onPressed: () => showGoTurantHelpSheet(
+              context: context,
+              supportEmail: ctrl.supportEmail,
+              supportPhone: ctrl.supportPhone,
+              officeAddress: ctrl.officeAddress,
+              sourceScreen: 'passenger_settings',
+              onSubmitTicket: ctrl.submitSupportTicket,
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const Text('GENERAL',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.mutedText)),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppTheme.mutedText)),
           const SizedBox(height: 8),
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(labelText: 'Full Name'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _emgNameCtrl,
-            decoration: const InputDecoration(labelText: 'SOS Contact Name'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _emgPhoneCtrl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'SOS Contact Phone'),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: () async {
-              final err = await ctrl.saveProfile(
-                fullName: _nameCtrl.text,
-                gender: p?.gender ?? 'male',
-                emergencyName: _emgNameCtrl.text,
-                emergencyPhone: _emgPhoneCtrl.text,
-              );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(err ?? 'Profile & SOS updated!')),
-                );
-              }
-            },
-            child: const Text('Save Profile & Emergency Contact'),
-          ),
-          const SizedBox(height: 18),
-          const Text('FAVOURITE LOCATIONS',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.mutedText)),
-          const SizedBox(height: 6),
-          if (ctrl.favoritePlaces.isEmpty)
-            const Text('No favourite locations saved yet.',
-                style: TextStyle(color: AppTheme.mutedText, fontSize: 13))
-          else
-            for (final fav in ctrl.favoritePlaces)
-              Card(
-                child: ListTile(
-                  leading:
-                      const Icon(Icons.favorite, color: AppTheme.dangerRed),
-                  title: Text(fav.name),
-                  subtitle: Text(fav.area, maxLines: 1),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () =>
-                        ctrl.toggleFavoritePlace(fav.name, fav.area, fav.point),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Profile', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('+91 ${p?.phone ?? ""}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ProfileDetailsScreen()),
                   ),
                 ),
-              ),
-          const SizedBox(height: 16),
-          const Text('OTHERS',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.mutedText)),
-          const SizedBox(height: 6),
-          ListTile(
-            leading: const Icon(Icons.notifications_active_outlined),
-            title: const Text('Top Call-Style Ride Alerts'),
-            subtitle: const Text(
-              'Allow display over other apps for instant background ride alerts',
-            ),
-            trailing: const Icon(Icons.open_in_new, size: 18),
-            onTap: () => NativeBridgeService.requestOverlayPermission(),
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('About GoTurant'),
-            trailing: Text('v${ctrl.latestVersion}'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.security),
-            title: const Text('Check Permissions (Location / Storage)'),
-            onTap: AppPermissionService.requestPassengerPermissions,
-          ),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('Logout'),
-            onTap: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Logout of GoTurant?'),
-                  content: const Text(
-                      'Are you sure you want to logout from your Passenger account?'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancel'),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.dangerRed,
-                        foregroundColor: Colors.white,
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.favorite_outline),
+                  title: const Text('Favourites', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Manage favourite locations'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (ctx) => Consumer<PassengerController>(
+                      builder: (ctx, c, _) => AlertDialog(
+                        title: const Text('Favourite Locations'),
+                        content: SizedBox(
+                          width: double.maxFinite,
+                          child: c.favoritePlaces.isEmpty
+                              ? const Text('No favourite locations saved yet.')
+                              : ListView(
+                                  shrinkWrap: true,
+                                  children: [
+                                    for (final fav in c.favoritePlaces)
+                                      ListTile(
+                                        leading: const Icon(Icons.favorite, color: AppTheme.dangerRed),
+                                        title: Text(fav.name),
+                                        subtitle: Text(fav.area, maxLines: 1),
+                                        trailing: IconButton(
+                                          icon: const Icon(Icons.delete_outline),
+                                          onPressed: () => c.toggleFavoritePlace(
+                                            fav.name,
+                                            fav.area,
+                                            fav.point,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                        ],
                       ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Yes, Logout'),
                     ),
-                  ],
+                  ),
                 ),
-              );
-              if (confirm == true) {
-                if (context.mounted) Navigator.pop(context);
-                await ctrl.logout();
-              }
-            },
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: const Text('Top Call-Style Ride Alerts',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Allow display over other apps for instant alerts'),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => NativeBridgeService.requestOverlayPermission(),
+                ),
+              ],
+            ),
           ),
-          ListTile(
-            leading: const Icon(Icons.delete_forever, color: AppTheme.dangerRed),
-            title: const Text('Delete Account',
-                style: TextStyle(color: AppTheme.dangerRed)),
-            onTap: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Delete Account?'),
-                  content: const Text(
-                      'This will permanently remove your GoTurant profile.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel')),
-                    ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.dangerRed,
-                            foregroundColor: Colors.white),
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Delete')),
-                  ],
+          const SizedBox(height: 18),
+          const Text('OTHERS',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppTheme.mutedText)),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('About', style: TextStyle(fontWeight: FontWeight.w700)),
+                  trailing: Text('v${ctrl.latestVersion}',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
-              );
-              if (ok == true) {
-                if (context.mounted) Navigator.pop(context);
-                await ctrl.deleteMyAccount();
-              }
-            },
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.security),
+                  title: const Text('App Permissions', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Location & notification readiness'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: AppPermissionService.requestPassengerPermissions,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.support_agent_outlined),
+                  title: const Text('Contact Us', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(ctrl.supportPhone),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showGoTurantHelpSheet(
+                    context: context,
+                    supportEmail: ctrl.supportEmail,
+                    supportPhone: ctrl.supportPhone,
+                    officeAddress: ctrl.officeAddress,
+                    sourceScreen: 'passenger_settings_contact',
+                    onSubmitTicket: ctrl.submitSupportTicket,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.logout),
+                  title: const Text('Logout', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Logout of GoTurant?'),
+                        content: const Text(
+                            'Are you sure you want to logout from your Passenger account?'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel')),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.dangerRed,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Yes, Logout'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm == true) {
+                      if (context.mounted) Navigator.pop(context);
+                      await ctrl.logout();
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.delete_forever, color: AppTheme.dangerRed),
+                  title: const Text('Delete Account',
+                      style: TextStyle(color: AppTheme.dangerRed, fontWeight: FontWeight.w700)),
+                  onTap: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Delete Account?'),
+                        content: const Text('This will permanently remove your GoTurant profile.'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel')),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.dangerRed,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Delete'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      if (context.mounted) Navigator.pop(context);
+                      await ctrl.deleteMyAccount();
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),

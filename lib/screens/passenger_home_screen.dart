@@ -853,9 +853,55 @@ class _PassengerHomeScreenState extends State<PassengerHomeScreen>
         point: activeRide?.pickupLatLng ??
             unpaidDone?.pickupLatLng ??
             ctrl.pickupLatLng,
-        width: 40,
-        height: 40,
-        child: const Icon(Icons.location_on, color: AppTheme.ecoGreen, size: 36),
+        width: 112,
+        height: 64,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF15803D),
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2)),
+                ],
+              ),
+              child: const Text(
+                'Pickup Point',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFF16A34A), width: 3.5),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x35000000), blurRadius: 6, offset: Offset(0, 2)),
+                ],
+              ),
+              child: Center(
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF1D4ED8),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       if (activeRide != null || unpaidDone != null || ctrl.dropLatLng != null)
         Marker(

@@ -242,10 +242,16 @@ class PassengerProfile {
   final String id;
   final String phone;
   final String fullName;
+  final String email;
   final String gender;
+  final String dob;
   final String emergencyContactName;
   final String emergencyContactPhone;
+  final List<Map<String, String>> emergencyContacts;
   final int walletBalance;
+  final DateTime? powerPassExpiry;
+  final DateTime? createdAt;
+  final bool alwaysUseCoins;
   final double rating;
   final String referralCode;
   final int coins;
@@ -262,10 +268,16 @@ class PassengerProfile {
     required this.id,
     required this.phone,
     required this.fullName,
+    this.email = '',
     required this.gender,
+    this.dob = '',
     required this.emergencyContactName,
     required this.emergencyContactPhone,
+    this.emergencyContacts = const [],
     required this.walletBalance,
+    this.powerPassExpiry,
+    this.createdAt,
+    this.alwaysUseCoins = false,
     required this.rating,
     required this.referralCode,
     required this.coins,
@@ -279,15 +291,40 @@ class PassengerProfile {
     this.codBlocked = false,
   });
 
+  bool get hasActivePowerPass =>
+      powerPassExpiry != null && powerPassExpiry!.isAfter(DateTime.now());
+
   factory PassengerProfile.fromJson(Map<String, dynamic> json) {
+    final rawContacts = json['emergency_contacts'];
+    final contactsList = <Map<String, String>>[];
+    if (rawContacts is List) {
+      for (final item in rawContacts) {
+        if (item is Map) {
+          contactsList.add({
+            'name': (item['name'] ?? '').toString(),
+            'phone': (item['phone'] ?? '').toString(),
+          });
+        }
+      }
+    }
     return PassengerProfile(
       id: json['id'].toString(),
       phone: (json['phone'] ?? '').toString(),
       fullName: (json['full_name'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
       gender: (json['gender'] ?? 'prefer_not_to_say').toString(),
+      dob: (json['dob'] ?? '').toString(),
       emergencyContactName: (json['emergency_contact_name'] ?? '').toString(),
       emergencyContactPhone: (json['emergency_contact_phone'] ?? '').toString(),
+      emergencyContacts: contactsList,
       walletBalance: (json['wallet_balance'] as num? ?? 0).toInt(),
+      powerPassExpiry: json['power_pass_expiry'] != null
+          ? DateTime.tryParse(json['power_pass_expiry'].toString())
+          : null,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
+      alwaysUseCoins: json['always_use_coins'] == true,
       rating: (json['rating'] as num? ?? 5.0).toDouble(),
       referralCode: (json['referral_code'] ?? 'GT50').toString(),
       coins: (json['coins'] as num? ?? 0).toInt(),

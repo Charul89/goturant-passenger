@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'core/localization/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/login_otp_screen.dart';
+import 'screens/parcel_tab_screen.dart';
 import 'screens/passenger_home_screen.dart';
 import 'screens/profile_hub_screen.dart';
 import 'screens/profile_setup_screen.dart';
@@ -130,10 +131,21 @@ class _PassengerGateState extends State<_PassengerGate> with WidgetsBindingObser
     final pages = [
       const PassengerHomeScreen(),
       ServicesPassScreen(onGoToRide: () => setState(() => _tabIndex = 0)),
-      const WalletScreen(),
+      ParcelTabScreen(onGoToRideBooking: () => setState(() => _tabIndex = 0)),
       ProfileHubScreen(
-        onOpenWallet: () => setState(() => _tabIndex = 2),
+        onOpenWallet: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: const Text('Wallet & Payments')),
+                body: const WalletScreen(),
+              ),
+            ),
+          );
+        },
         onOpenServices: () => setState(() => _tabIndex = 1),
+        onBookRide: () => setState(() => _tabIndex = 0),
       ),
     ];
 
@@ -265,9 +277,9 @@ class _PassengerGateState extends State<_PassengerGate> with WidgetsBindingObser
             label: 'All Services',
           ),
           NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
-            label: 'Wallet',
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Parcel',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),

@@ -4,8 +4,8 @@ class AppConfig {
   AppConfig._();
 
   static const String appName = 'GoTurant';
-  static const int appVersionCode = 20;
-  static const String appVersionName = '2.0.18';
+  static const int appVersionCode = 21;
+  static const String appVersionName = '2.0.19';
   static const String websiteUrl = 'https://goturant.dpdns.org';
 
   static const String supabaseUrl =
